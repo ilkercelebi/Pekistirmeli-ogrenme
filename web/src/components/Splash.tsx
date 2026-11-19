@@ -15,7 +15,7 @@ export default function Splash({ onDone }: { onDone: () => void }) {
     if (started.current) return;
     started.current = true;
     setPhase("open");
-    setTimeout(onDone, 1300);
+    setTimeout(onDone, 1550);
   };
 
   useEffect(() => {

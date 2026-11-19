@@ -306,13 +306,15 @@ table.t th.num { text-align: right; }
 .splash-stage {
   position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 4vh 4vw;
   background: radial-gradient(ellipse at 50% 55%, rgba(10,13,17,0.45), rgba(10,13,17,0.92) 70%);
-  transition: opacity 0.35s, transform 0.35s;
+  transition: opacity 0.25s, transform 0.25s;
 }
 .arm-scene { width: min(1150px, 92vw); max-height: 86vh; }
 .splash-skip { position: absolute; right: 22px; bottom: 18px; z-index: 4; background: none; border: 0;
   color: var(--dim); font: 12px var(--mono); cursor: pointer; }
 
 /* parça bırakılınca kapaklar sağa ve sola kayar */
+/* önce kol kaybolur, kapaklar ondan sonra açılır: kol hiçbir anda sayfa yazılarının üstünde kalmaz */
+.splash.open .door { transition-delay: 0.25s; }
 .splash.open .splash-stage { opacity: 0; transform: scale(0.97); pointer-events: none; }
 .splash.open .splash-skip { opacity: 0; }
 .splash.open .door-stripe { opacity: 0.9; }
