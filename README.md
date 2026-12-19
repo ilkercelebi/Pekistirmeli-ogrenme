@@ -25,6 +25,17 @@ Proje iki aşamada geliştirildi. Vizede (13 Kasım 2026) klasik, tablo tabanlı
 
 Ortam, ödül, ε takvimi, γ, dur kuralı ve 200 test kutusu iki aşamada da aynıdır; değişen tek şey Q fonksiyonudur. Ayrıntılar: yöntem bölüm 4.3, sonuçlar bölüm 6 ("Tablo mu, derin mi?").
 
+### Finalde derin pekiştirmeli öğrenme
+
+Finalin ana katkısı **derin pekiştirmeli öğrenmedir**: Q fonksiyonu artık bir tablo değil, bir **sinir ağıdır** ve ajan kavramayı doğrudan **kameranın gördüğü görüntüden** öğrenir.
+
+- **Girdi ham görüntü.** Derinlik kamerasının yükseklik haritası (44 × 44 piksel) hiçbir elle tasarlanmış özellik çıkarılmadan ağa verilir. Vizedeki "duvara yakın mı, parça üstü kapalı mı" gibi özellikleri ağ kendisi öğrenir.
+- **Çıktı bir Q-haritası.** Tam evrişimli ağ (187 bin parametre), görüntünün her pikseli ve dört bilek açısı için ayrı bir Q değeri üretir; robot en yüksek değerli piksel ve açıda kavrar.
+- **Eğitim DQN ile.** Deneyim tekrarı (replay buffer), hedef ağ ve aşırı iyimserliği önleyen Double DQN hedefi kullanılır. Kutunun simetrisi (döndürme/yansıtma) veri artırma olarak eklenir; bu tek başına 13 puan kazandırır.
+- **Uygulama:** [binpick/deep.py](binpick/deep.py) (PyTorch, Apple GPU/MPS), testler [tests/test_deep.py](tests/test_deep.py). Arayüzde Simülasyon, Karşılaştırma ve Eğitim sayfalarından DQN seçilebilir.
+
+Derin ajanın asıl gücü şekilsiz parçalarda görülür: parça şekli değişince tablo yönteminde özellikleri yeniden düşünmek gerekir, DQN ise aynı kodla yalnızca görüntüden öğrenir.
+
 Finalde ikinci bir senaryo da eklendi: **her bölümde yeniden üretilen, rastgele şekilsiz parçalar** (girintili kenar, eğimli ve tümsekli üst yüzey). Ajan parçayı yalnızca derinlik görüntüsünde görür ve kavramayı oradan seçer (bölüm 6.5).
 
 ## Özet
