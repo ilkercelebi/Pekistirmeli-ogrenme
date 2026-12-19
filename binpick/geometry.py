@@ -42,6 +42,25 @@ def ellipse_mask(shape, center, length, width, angle) -> np.ndarray:
     return (u / (length / 2)) ** 2 + (v / (width / 2)) ** 2 <= 1.0
 
 
+def polygon_mask(shape, center, outline) -> np.ndarray:
+    """Merkeze göre (dy, dx) köşeleriyle verilen çokgenin içindeki hücreler (hücre merkezi testi)."""
+    from matplotlib.path import Path
+
+    rows, cols = shape
+    yy, xx = np.mgrid[0:rows, 0:cols]
+    verts = np.stack([outline[:, 1] + center[1], outline[:, 0] + center[0]], axis=1)
+    lo = np.floor(verts.min(0)).astype(int) - 1
+    hi = np.ceil(verts.max(0)).astype(int) + 2
+    out = np.zeros(shape, dtype=bool)
+    x0, y0 = max(lo[0], 0), max(lo[1], 0)
+    x1, y1 = min(hi[0], cols), min(hi[1], rows)
+    if x1 <= x0 or y1 <= y0:
+        return out
+    pts = np.stack([xx[y0:y1, x0:x1].ravel(), yy[y0:y1, x0:x1].ravel()], axis=1)
+    out[y0:y1, x0:x1] = Path(verts).contains_points(pts).reshape(y1 - y0, x1 - x0)
+    return out
+
+
 def disk_mask(shape, center, radius) -> np.ndarray:
     return ellipse_mask(shape, center, 2 * radius, 2 * radius, 0.0)
 

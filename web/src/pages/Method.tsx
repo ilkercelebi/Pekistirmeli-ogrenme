@@ -217,6 +217,34 @@ export default function Method() {
         olmadan elde edilir. Ajan her adımda bu haritanın en yeşil noktasını seçer.
       </Section>
       <QMapSection />
+
+      <Section num="6" title="Bir adım ileri: derin pekiştirmeli öğrenme (piksel bazlı DQN)">
+        Tablo yönteminin sınırı, ajanın ancak bizim tasarladığımız özelliklerin ayırt ettiğini öğrenebilmesi. Derin ajan bu
+        adımı atlar: yükseklik haritasını doğrudan bir sinir ağına verir ve aynı Q-haritasını ağ kendisi üretir.
+      </Section>
+      <div className="grid g3">
+        <Card title="Girdi: ham gözlem">
+          44 × 44 yükseklik haritası, duvar maskesi, robotun başarısızlık hafızası ve üst üste başarısızlık sayısı.
+          Elle tasarlanmış özellik yok.
+        </Card>
+        <Card title="Ağ: tam evrişimli">
+          Altı evrişim katmanı (genişleyen evrişimlerle ~33 cm görüş alanı), 187 bin parametre. Çıktı girdiyle aynı
+          boyutta: her piksel ve her bilek açısı için bir Q değeri.
+        </Card>
+        <Card title="Öğrenme: DQN">
+          Deneyim tekrarı, hedef ağ ve Double DQN hedefi. Ödül, ortam, ε takvimi, γ = 0.5 ve dur kuralı tablo
+          ajanlarıyla aynı; kutu simetrileriyle veri artırma.
+        </Card>
+      </div>
+      <div className="card" style={{ marginTop: 14 }}>
+        <div className="mono" style={{ fontSize: 14, lineHeight: 1.8 }}>
+          y = r + γ · max( Q<sub>hedef</sub>(s′, argmax<sub>a′</sub> Q(s′, a′)), 0 ) &nbsp;&nbsp;·&nbsp;&nbsp; kayıp = Huber( Q(s, a) − y )
+        </div>
+        <p className="note">
+          Simülasyon sayfasında “DQN” ile başlayan bir ajan seçip Q-haritasını açarak ağın çıktısını tablo ajanlarınınkiyle
+          karşılaştırabilirsin.
+        </p>
+      </div>
     </div>
   );
 }

@@ -40,7 +40,7 @@ def train(cfg, episodes: int, *, seed: int = 0, run_dir: str | Path | None = Non
     döndürürse eğitim erken durdurulur.
     """
     env, fe = build(cfg, seed=seed)
-    agent = make_agent(cfg.agent.algo, fe.n_states, cfg.agent, seed=seed)
+    agent = make_agent(cfg.agent.algo, fe.n_states, cfg.agent, seed=seed, fe=fe)
 
     mf = ef = mw = ew = None
     if run_dir is not None:

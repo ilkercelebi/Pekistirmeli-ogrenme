@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, type EvalResult, type GripperKind } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { api, type EvalResult, type GripperKind, type Shapes } from "../api";
 import { GroupedBars, METHOD_COLOR, SERIES } from "../components/Charts";
 import { Card, Field, PageHead, Section, Seg } from "../components/ui";
 import { useMethods } from "../hooks";
@@ -14,7 +14,9 @@ const METRICS: { key: keyof EvalResult; label: string; good: "high" | "low" }[] 
 
 export default function Compare() {
   const [gripper, setGripper] = useState<GripperKind>("parallel_jaw");
-  const methods = useMethods(gripper);
+  const [shapes, setShapes] = useState<Shapes>("classic");
+  const allMethods = useMethods(gripper);
+  const methods = useMemo(() => allMethods.filter((m) => !m.learns || (m.shapes ?? "classic") === shapes), [allMethods, shapes]);
   const [selected, setSelected] = useState<string[]>(["random", "heuristic"]);
   const [episodes, setEpisodes] = useState(30);
   const [results, setResults] = useState<EvalResult[] | null>(null);
@@ -33,7 +35,7 @@ export default function Compare() {
     setRunning(true);
     setError(null);
     try {
-      const r = await api.evaluate(gripper, selected, episodes);
+      const r = await api.evaluate(gripper, selected, episodes, shapes);
       setResults(r.results);
     } catch (e) {
       setError(String((e as Error).message));
@@ -61,9 +63,13 @@ export default function Compare() {
       </PageHead>
 
       <div className="card">
-        <div className="grid g3" style={{ alignItems: "end" }}>
+        <div className="grid g4" style={{ alignItems: "end" }}>
           <Field label="Tutucu">
             <Seg value={gripper} onChange={setGripper} options={[{ value: "parallel_jaw", label: "Parmaklı" }, { value: "vacuum", label: "Vakumlu" }]} />
+          </Field>
+          <Field label="Parçalar">
+            <Seg value={shapes} onChange={(v) => { setShapes(v); setResults(null); }}
+              options={[{ value: "classic", label: "Kutu / disk" }, { value: "irregular", label: "Şekilsiz" }]} />
           </Field>
           <Field label="Test kutusu sayısı">
             <Seg value={episodes} onChange={setEpisodes} options={[20, 30, 60, 100].map((v) => ({ value: v, label: String(v) }))} />

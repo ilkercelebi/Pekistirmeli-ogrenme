@@ -71,6 +71,29 @@ export function chord(part: Part, worldCenter: (p: Part) => [number, number], cx
   const [px, pz] = worldCenter(part);
   const dx = cx - px;
   const dz = cz - pz;
+  if (part.kind === "blob" && part.outline) {
+    // doğrunun çokgenle kesiştiği tüm noktalar; parmaklar en dıştakilere değer
+    const pts = part.outline;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[(i + 1) % pts.length];
+      const ex = bx - ax;
+      const ez = bz - az;
+      const den = ux * ez - uz * ex;
+      if (Math.abs(den) < TAU_EPS) continue;
+      // c + t u = a + s e  (c = tutucu merkezi, parça merkezine göre)
+      const rx = ax - dx;
+      const rz = az - dz;
+      const t = (rx * ez - rz * ex) / den;
+      const s = (rx * uz - rz * ux) / den;
+      if (s < 0 || s > 1) continue;
+      lo = Math.min(lo, t);
+      hi = Math.max(hi, t);
+    }
+    return lo < hi ? ([lo, hi] as [number, number]) : null;
+  }
   if (part.kind === "disc") {
     const r = part.length / 2;
     const b = dx * ux + dz * uz;
@@ -116,7 +139,7 @@ export function buildPlan(meta: Meta, ev: GraspEvent, parts: Part[], start: Pose
 
   // ------------------------------------------------ parçanın kutudaki pozu ve sıkıştırılmış pozu
   const home: PartPose = part
-    ? { pos: [center(part)[0], part.base + part.thickness / 2, center(part)[1]], yaw: -part.angle }
+    ? { pos: [center(part)[0], part.base + part.thickness / 2, center(part)[1]], yaw: part.kind === "blob" ? 0 : -part.angle }
     : { pos: [tx, 0, tz], yaw: 0 };
   let squeezed: PartPose = { pos: [...home.pos] as Vec3, yaw: home.yaw };
   let contactInner = g.opening / 2;

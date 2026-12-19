@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type GripperKind, type Job, type RunDetail, type RunSummary } from "../api";
+import { api, type GripperKind, type Shapes, type Job, type RunDetail, type RunSummary } from "../api";
 import { LineSeries, SignedBars } from "../components/Charts";
 import { Card, Chip, Empty, Field, PageHead, Section, Seg, Stat } from "../components/ui";
 import { C, FEATURE_TITLE, fmt, pct } from "../theme";
@@ -9,6 +9,7 @@ function TrainForm({ onFinished }: { onFinished: () => void }) {
   const [algo, setAlgo] = useState("q_learning");
   const [gripper, setGripper] = useState<GripperKind>("parallel_jaw");
   const [episodes, setEpisodes] = useState(1500);
+  const [shapes, setShapes] = useState<Shapes>("classic");
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +34,7 @@ function TrainForm({ onFinished }: { onFinished: () => void }) {
   const start = async () => {
     setError(null);
     try {
-      setJob(await api.startTrain(algo, gripper, episodes));
+      setJob(await api.startTrain(algo, gripper, episodes, undefined, shapes));
     } catch (e) {
       setError(String((e as Error).message));
     }
@@ -49,11 +50,15 @@ function TrainForm({ onFinished }: { onFinished: () => void }) {
       <div className="card stack" style={{ gap: 14 }}>
         <Field label="Algoritma">
           <Seg value={algo} onChange={setAlgo} disabled={running}
-            options={[{ value: "q_learning", label: "Q-learning" }, { value: "sarsa", label: "SARSA" }, { value: "double_q", label: "Double Q" }]} />
+            options={[{ value: "q_learning", label: "Q-learning" }, { value: "sarsa", label: "SARSA" }, { value: "double_q", label: "Double Q" }, { value: "dqn", label: "DQN (derin)" }]} />
         </Field>
         <Field label="Tutucu">
           <Seg value={gripper} onChange={setGripper} disabled={running}
             options={[{ value: "parallel_jaw", label: "Parmaklı" }, { value: "vacuum", label: "Vakumlu" }]} />
+        </Field>
+        <Field label="Parçalar">
+          <Seg value={shapes} onChange={setShapes} disabled={running}
+            options={[{ value: "classic", label: "Kutu / disk" }, { value: "irregular", label: "Rastgele şekilsiz" }]} />
         </Field>
         <Field label="Bölüm sayısı">
           <Seg value={episodes} onChange={setEpisodes} disabled={running}
@@ -115,7 +120,7 @@ function RunView({ name }: { name: string }) {
   }, [name]);
   if (!d) return <div className="card note">Yükleniyor…</div>;
   const labels: Record<string, string> = { success_rate: "Başarı oranı", collision_rate: "Çarpışma oranı", cleared: "Boşaltılan parça", return: "Bölüm getirisi" };
-  const featureBins = (n: string) => meta?.features.find((f) => f.name === n)?.bins.map((b) => b.label) ?? d.marginal[n].map((_, i) => String(i));
+  const featureBins = (n: string) => meta?.features.find((f) => f.name === n)?.bins.map((b) => b.label) ?? (d.marginal?.[n] ?? []).map((_, i) => String(i));
 
   return (
     <div className="stack fade-in">
@@ -142,6 +147,17 @@ function RunView({ name }: { name: string }) {
         </div>
       </div>
 
+      {d.deep || !d.marginal ? (
+        <>
+          <Section num="3" title="Derin ajan: tablo yok, ağ var">
+            Bu eğitim piksel bazlı DQN ile yapıldı. Elle tasarlanmış özellik ve tablo kullanılmaz: tam evrişimli ağ,
+            kameranın yükseklik haritasını doğrudan alıp her piksel ve her bilek açısı için bir Q değeri üretir.
+            {d.n_params ? ` Ağda ${d.n_params.toLocaleString("tr-TR")} öğrenilen parametre var.` : ""} Ajanın ne
+            öğrendiğini görmek için Simülasyon sayfasında bu ajanı seçip Q-haritasını açın.
+          </Section>
+        </>
+      ) : (
+      <>
       <Section num="3" title="Ajan ne öğrendi?">
         Her özelliğin her kovası için, o kovaya düşen tüm tablo hücrelerinin ziyaret ağırlıklı ortalama Q değeri. Yeşil:
         ajan bu durumu iyi buluyor, kırmızı: kaçınıyor. Tablo yöntemi bu sayede yorumlanabilir.
@@ -174,6 +190,8 @@ function RunView({ name }: { name: string }) {
           </div>
         ))}
       </div>
+      </>
+      )}
     </div>
   );
 }

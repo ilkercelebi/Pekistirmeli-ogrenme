@@ -20,7 +20,16 @@ class EnvConfig:
 
     n_parts_min: int = 6
     n_parts_max: int = 14
-    box_prob: float = 0.7            # parça kutu (dikdörtgen) mu disk mi
+    # Parça seti: "classic" (kutu + disk, vize) ya da "irregular" (rastgele şekilsiz parçalar, final).
+    # Şekilsiz parçalar her bölümde yeniden üretilir: düzensiz, içbükey olabilen kenar; eğimli ve
+    # tümsekli üst yüzey. Kavramanın sonucu parçanın piksel maskesinden hesaplanır.
+    shapes: str = "classic"
+    blob_radius: tuple = (1.8, 3.8)      # ortalama yarıçap (cm)
+    blob_stretch: tuple = (1.0, 2.3)     # bir eksende uzatma (uzun, ince parçalar)
+    blob_wobble: float = 0.45            # kenar düzensizliği (yarıçap harmoniklerinin toplam genliği)
+    blob_slope: float = 0.12             # üst yüzey eğimi (cm/cm, en çok)
+    blob_bump: float = 0.8               # üst yüzeydeki tümsek (cm, en çok)
+    box_prob: float = 0.7          # parça kutu (dikdörtgen) mu disk mi
     # Bazı parçalar tutucu açıklığına (9 cm) yakın genişlikte: yanlış açı/nokta seçimi cezalanır.
     box_length: tuple = (4.0, 14.0)
     box_width: tuple = (2.0, 8.0)
@@ -109,7 +118,7 @@ class FeatureConfig:
 class AgentConfig:
     """Tablo tabanlı ajanın hiperparametreleri."""
 
-    algo: str = "q_learning"         # "q_learning" veya "sarsa"
+    algo: str = "q_learning"         # "q_learning", "sarsa", "double_q" ya da "dqn"
     alpha: float = 0.1
     alpha_mode: str = "visit"        # "constant" veya "visit" (1 / N^omega)
     alpha_omega: float = 0.6
@@ -123,6 +132,18 @@ class AgentConfig:
     # "en iyi" sayılmasın. Keşif sırasında iyimser başlangıç değeri yine keşfi teşvik eder.
     stop_margin: float = 0.0         # en iyi kavramanın Q değeri bunun altındaysa dur (dur eylemi açıksa)
     avoid_unvisited: bool = False    # denendi: eğitimde iyimser keşfi kesip başarıyı düşürdü (%85 → %79)
+
+    # Derin ajan (algo="dqn", binpick/deep.py): piksel bazlı tam evrişimli Q-ağı
+    dqn_lr: float = 3e-4
+    dqn_batch: int = 32
+    dqn_buffer: int = 10_000         # deneyim tekrarı tamponu (geçiş)
+    dqn_warmup: int = 500            # öğrenmeye başlamadan önce toplanan geçiş
+    dqn_train_every: int = 2         # kaç ortam adımında bir gradyan adımı (2: Apple GPU'sunda süreyi yarıya indirir)
+    dqn_target_sync: int = 500       # hedef ağın kaç güncellemede bir kopyalandığı
+    dqn_width: int = 64              # evrişim kanal sayısı
+    dqn_double: bool = True          # Double DQN hedefi
+    dqn_augment: bool = True         # simetri yansımalarıyla veri artırma
+    dqn_device: str = "auto"         # "auto" (mps/cuda/cpu), "cpu", "mps"
 
 
 def _from_dict(cls, data: dict):

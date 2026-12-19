@@ -1,12 +1,16 @@
 // Python API ile konuşan ince katman ve paylaşılan tipler.
 
 export type Outcome = "success" | "collision" | "fail" | "stop";
+/** Parça seti: klasik kutu/disk ya da rastgele şekilsiz parçalar. */
+export type Shapes = "classic" | "irregular";
 export type GripperKind = "parallel_jaw" | "vacuum";
 export type Tone = "good" | "mid" | "bad";
 
 export interface Part {
   id: number;
-  kind: "box" | "disc";
+  kind: "box" | "disc" | "blob";
+  /** yalnızca "blob": merkeze göre kenar noktaları [dx (sütun), dy (satır)] */
+  outline?: [number, number][];
   cx: number;
   cy: number;
   length: number;
@@ -61,6 +65,7 @@ export interface SessionState {
   done: boolean;
   history: GraspEvent[];
   learns: boolean;
+  deep?: boolean;
   qmap: { q: (number | null)[][]; best_angle: number[][] } | null;
 }
 
@@ -87,6 +92,7 @@ export interface MethodInfo {
   id: string;
   label: string;
   learns: boolean;
+  shapes?: Shapes;
 }
 
 export interface Scenario {
@@ -162,11 +168,13 @@ export interface RunDetail {
   name: string;
   curve: CurvePoint[];
   evals: { episode: number; success_rate: number; collision_rate: number; cleared: number; return: number }[];
-  marginal: Record<string, (number | null)[]>;
-  visited: number;
-  n_states: number;
+  marginal: Record<string, (number | null)[]> | null;
+  visited: number | null;
+  n_states: number | null;
   best: StateDesc[];
   worst: StateDesc[];
+  deep?: boolean;
+  n_params?: number;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -191,8 +199,8 @@ const post = <T,>(path: string, body: unknown) => call<T>(path, { method: "POST"
 export const api = {
   meta: (gripper: GripperKind) => call<Meta>(`/meta?gripper=${gripper}`),
   methods: (gripper: GripperKind) => call<MethodInfo[]>(`/methods?gripper=${gripper}`),
-  createSession: (gripper: GripperKind, method: string, seed: number) =>
-    post<SessionState>("/session", { gripper, method, seed }),
+  createSession: (gripper: GripperKind, method: string, seed: number, shapes: Shapes = "classic") =>
+    post<SessionState>("/session", { gripper, method, seed, shapes }),
   reset: (id: string, seed?: number) => post<SessionState>(`/session/${id}/reset`, { seed }),
   step: (id: string, action?: GraspAction) =>
     post<{ event: GraspEvent; parts_before: Part[]; state: SessionState }>(`/session/${id}/step`, {
@@ -201,10 +209,10 @@ export const api = {
   preview: (id: string, a: GraspAction) => post<Preview>(`/session/${id}/preview`, a),
   featureMaps: (id: string, angle: number) => call<Record<string, number[][]>>(`/session/${id}/features?angle_idx=${angle}`),
   scenarios: () => call<Scenario[]>("/scenarios"),
-  evaluate: (gripper: GripperKind, methods: string[], episodes: number) =>
-    post<{ episodes: number; results: EvalResult[] }>("/evaluate", { gripper, methods, episodes }),
-  startTrain: (algo: string, gripper: GripperKind, episodes: number, name?: string) =>
-    post<Job>("/train", { algo, gripper, episodes, name }),
+  evaluate: (gripper: GripperKind, methods: string[], episodes: number, shapes: Shapes = "classic") =>
+    post<{ episodes: number; results: EvalResult[] }>("/evaluate", { gripper, methods, episodes, shapes }),
+  startTrain: (algo: string, gripper: GripperKind, episodes: number, name?: string, shapes: Shapes = "classic") =>
+    post<Job>("/train", { algo, gripper, episodes, name, shapes }),
   job: (id: string) => call<Job>(`/train/${id}`),
   currentJob: () => call<Job | null>("/train"),
   cancelJob: (id: string) => post<{ ok: boolean }>(`/train/${id}/cancel`, {}),

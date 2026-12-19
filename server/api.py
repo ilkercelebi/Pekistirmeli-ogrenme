@@ -37,7 +37,7 @@ WEB_DIST = ROOT / "web" / "dist"
 app = FastAPI(title="Bin Picking RL")
 
 BASELINES = {"random": "Rastgele", "heuristic": "Sezgisel"}
-ALGO_LABELS = {"q_learning": "Q-learning", "sarsa": "SARSA", "double_q": "Double Q-learning"}
+ALGO_LABELS = {"q_learning": "Q-learning", "sarsa": "SARSA", "double_q": "Double Q-learning", "dqn": "DQN (derin)"}
 
 
 # ------------------------------------------------------------------ yardımcılar
@@ -57,21 +57,37 @@ def list_runs() -> list[Path]:
     """Kayıtlı eğitimler: önce algoritma sırası (Q-learning, SARSA, Double Q), sonra ad."""
     if not RESULTS.exists():
         return []
-    runs = [p for p in RESULTS.iterdir() if (p / "agent.npz").exists() and (p / "config.json").exists()]
+    # klasik sahne: results/<ad>; şekilsiz parçalar: results/irregular/<ad> (yöntem kimliği "irregular/<ad>")
+    dirs = [*RESULTS.iterdir(), *((RESULTS / "irregular").iterdir() if (RESULTS / "irregular").exists() else [])]
+    runs = [p for p in dirs if (p / "agent.npz").exists() and (p / "config.json").exists()]
     order = list(ALGO_LABELS)
 
     def key(p: Path):
         algo = json.loads((p / "config.json").read_text())["agent"]["algo"]
-        return (order.index(algo) if algo in order else len(order), p.name)
+        return (p.parent != RESULTS, order.index(algo) if algo in order else len(order), p.name)
 
     return sorted(runs, key=key)
 
 
+def run_id(run: Path) -> str:
+    return run.relative_to(RESULTS).as_posix()
+
+
 def run_label(name: str, algo: str) -> str:
-    """'q_learning_parallel_jaw_s1' → 'Q-learning · tohum 1'; diğer adlar algoritma etiketiyle birlikte."""
+    """'q_learning_parallel_jaw_s1' → 'Q-learning · tohum 1'; diğer adlar algoritma etiketiyle birlikte.
+    Şekilsiz parçalarla eğitilenler ('irregular/...') '· şekilsiz' ekiyle."""
+    if name.startswith("irregular/"):
+        return run_label(name.split("/", 1)[1], algo) + " · şekilsiz"
     label = ALGO_LABELS.get(algo, algo)
     m = re.fullmatch(rf"{algo}_(parallel_jaw|vacuum)_s(\d+)", name)
     return f"{label} · tohum {m.group(2)}" if m else f"{label} · {name}"
+
+
+def run_path(method: str) -> Path:
+    run = (RESULTS / method).resolve()
+    if RESULTS.resolve() not in run.parents:
+        raise HTTPException(400, "Geçersiz eğitim adı")
+    return run
 
 
 def make_method(method: str, gripper: str, seed: int = 0):
@@ -79,7 +95,7 @@ def make_method(method: str, gripper: str, seed: int = 0):
         cfg = ExperimentConfig()
         cfg.gripper.kind = gripper
         return cfg, make_agent(method, 0, seed=seed)
-    run = RESULTS / method
+    run = run_path(method)
     if not (run / "agent.npz").exists():
         raise HTTPException(404, f"Eğitim bulunamadı: {method}")
     return load_run(run, seed=seed)
@@ -88,16 +104,23 @@ def make_method(method: str, gripper: str, seed: int = 0):
 def method_label(method: str) -> str:
     if method in BASELINES:
         return BASELINES[method]
-    cfg = RESULTS / method / "config.json"
+    cfg = run_path(method) / "config.json"
     if not cfg.exists():
         return method
     return run_label(method, json.loads(cfg.read_text())["agent"]["algo"])
 
 
 def parts_json(env) -> list[dict]:
-    return [{"id": i, "kind": p.kind, "cx": p.cx, "cy": p.cy, "length": p.length, "width": p.width,
+    out = []
+    for i, p in enumerate(env.parts):
+        d = {"id": i, "kind": p.kind, "cx": p.cx, "cy": p.cy, "length": p.length, "width": p.width,
              "angle": p.angle, "base": p.base, "thickness": p.thickness, "alive": p.alive}
-            for i, p in enumerate(env.parts)]
+        if p.kind == "blob":
+            # 3B çizim için: kenar çokgeni dünya ekseninde (x = sütun, z = satır farkı), kalınlık = en yüksek nokta
+            d["outline"] = [[round(float(dx), 2), round(float(dy), 2)] for dy, dx in p.outline]
+            d["thickness"] = p.top - p.base
+        out.append(d)
+    return out
 
 
 def action_json(env, a: Action) -> dict:
@@ -113,6 +136,15 @@ def feature_vector(fe, feats, a: Action) -> dict:
     return {"state_id": sid, "valid": bool(feats.valid[a.angle_idx, a.row, a.col]),
             "features": [{"name": n, "bin": b, "label": BIN_LABELS[n][b][0], "tone": BIN_LABELS[n][b][1]}
                          for n, b in bins.items()]}
+
+
+def agent_q(s, a: Action) -> float | None:
+    """Ajanın bu eylem için Q değeri: tablo ajanında tablo hücresi, derin ajanda ağın çıktısı."""
+    if isinstance(s.agent, TabularAgent):
+        return float(s.agent.Q[int(s.feats.state_ids[a.angle_idx, a.row, a.col])])
+    if s.agent.learns:
+        return float(s.agent.q_values(s.feats)[a.angle_idx, a.row, a.col])
+    return None
 
 
 def meta_for(cfg) -> dict:
@@ -157,12 +189,13 @@ class Session:
         env = self.env
         out = {
             "id": None, "method": self.method, "method_label": method_label(self.method), "seed": self.seed,
-            "gripper": self.cfg.gripper.kind, "parts": parts_json(env), "depth": r2(self.obs),
+            "gripper": self.cfg.gripper.kind, "shapes": self.cfg.env.shapes, "parts": parts_json(env), "depth": r2(self.obs),
             "parts_left": env.n_alive, "n_initial": env.n_initial, "steps": env.steps, "max_steps": env.max_steps,
-            "done": self.done, "history": self.history, "learns": isinstance(self.agent, TabularAgent),
+            "done": self.done, "history": self.history, "learns": bool(self.agent.learns),
+            "deep": not isinstance(self.agent, TabularAgent) and bool(self.agent.learns),
             "qmap": None,
         }
-        if isinstance(self.agent, TabularAgent) and self.feats is not None:
+        if self.agent.learns and self.feats is not None:
             qmax, best = self.agent.q_map(self.feats)
             out["qmap"] = {"q": r2(qmax), "best_angle": best.tolist()}
         return out
@@ -189,6 +222,7 @@ class SessionIn(BaseModel):
     gripper: str = "parallel_jaw"
     method: str = "heuristic"
     seed: int = 7
+    shapes: str = "classic"      # "classic" ya da "irregular"; ajan hangi sahnede eğitilmiş olursa olsun
 
 
 class ResetIn(BaseModel):
@@ -217,13 +251,17 @@ def methods(gripper: str = "parallel_jaw"):
     out = [{"id": k, "label": v, "learns": False} for k, v in BASELINES.items()]
     for run in list_runs():
         if gripper_kind_of_run(run) == gripper:
-            out.append({"id": run.name, "label": method_label(run.name), "learns": True})
+            out.append({"id": run_id(run), "label": method_label(run_id(run)), "learns": True,
+                        "shapes": json.loads((run / "config.json").read_text())["env"].get("shapes", "classic")})
     return out
 
 
 @app.post("/api/session")
 def create_session(body: SessionIn):
+    if body.shapes not in ("classic", "irregular"):
+        raise HTTPException(400, "Geçersiz parça seti")
     cfg, agent = make_method(body.method, body.gripper, seed=body.seed)
+    cfg.env.shapes = body.shapes
     env, fe = build(cfg, seed=body.seed)
     s = Session(cfg=cfg, env=env, fe=fe, agent=agent, method=body.method, seed=body.seed)
     s.obs = env.reset(seed=body.seed)
@@ -267,10 +305,10 @@ def step_session(sid: str, body: StepIn):
         chosen_by = "user"
 
     if action.stop:
-        fv, q = {"features": []}, 0.0 if isinstance(s.agent, TabularAgent) else None
+        fv, q = {"features": []}, 0.0 if s.agent.learns else None
     else:
         fv = feature_vector(s.fe, s.feats, action)
-        q = float(s.agent.Q[fv["state_id"]]) if isinstance(s.agent, TabularAgent) else None
+        q = agent_q(s, action)
     parts_before = parts_json(s.env)
     s.obs, reward, term, trunc, info = s.env.step(action)
     s.agent.observe(info)
@@ -289,7 +327,7 @@ def preview(sid: str, body: ActionIn):
     s = get_session(sid)
     a = Action(body.angle_idx, body.row, body.col)
     fv = feature_vector(s.fe, s.feats, a)
-    fv["q"] = float(s.agent.Q[fv["state_id"]]) if isinstance(s.agent, TabularAgent) else None
+    fv["q"] = agent_q(s, a)
     fv["wall_hit"] = bool(s.env._wall_hit((a.row, a.col), float(s.env.angles[a.angle_idx])))
     return fv
 
@@ -342,6 +380,7 @@ class EvalIn(BaseModel):
     gripper: str = "parallel_jaw"
     methods: list[str] = ["random", "heuristic"]
     episodes: int = 30
+    shapes: str = "classic"
 
 
 @app.post("/api/evaluate")
@@ -350,6 +389,7 @@ def evaluate(body: EvalIn):
     out = []
     for m in body.methods:
         cfg, agent = make_method(m, body.gripper, seed=0)
+        cfg.env.shapes = body.shapes if body.shapes in ("classic", "irregular") else "classic"
         env, fe = build(cfg, seed=0)
         rows = [run_episode(env, agent, fe, learn=False, seed=EVAL_SEED0 + i) for i in range(n)]
         res = {"method": m, "label": method_label(m)}
@@ -388,6 +428,7 @@ class TrainIn(BaseModel):
     gripper: str = "parallel_jaw"
     episodes: int = 1500
     name: str | None = None
+    shapes: str = "classic"
 
 
 def _run_job(job: Job, cfg):
@@ -406,7 +447,7 @@ def _run_job(job: Job, cfg):
         return not job.cancel
 
     try:
-        train(cfg, job.episodes, seed=0, run_dir=RESULTS / job.name, eval_every=max(50, job.episodes // 10),
+        train(cfg, job.episodes, seed=0, run_dir=RESULTS / ("irregular" if cfg.env.shapes == "irregular" else "") / job.name, eval_every=max(50, job.episodes // 10),
               eval_episodes=15, callback=cb)
         job.status = "cancelled" if job.cancel else "done"
     except Exception as exc:  # noqa: BLE001
@@ -422,6 +463,7 @@ def start_train(body: TrainIn):
     cfg = ExperimentConfig()
     cfg.gripper.kind = body.gripper
     cfg.agent.algo = body.algo
+    cfg.env.shapes = "irregular" if body.shapes == "irregular" else "classic"
     cfg.agent.eps_decay_episodes = max(1, int(body.episodes * 0.5))
     name = body.name or f"{body.algo}_{body.gripper}_{body.episodes}"
     name = "".join(ch for ch in name if ch.isalnum() or ch in "_-")[:60] or "run"
@@ -474,15 +516,15 @@ def runs(gripper: str | None = None):
             continue
         ev = _read_csv(run / "eval.csv")
         n = sum(1 for _ in open(run / "metrics.csv")) - 1 if (run / "metrics.csv").exists() else 0
-        out.append({"name": run.name, "label": run_label(run.name, cfg["agent"]["algo"]),
+        out.append({"name": run_id(run), "label": run_label(run_id(run), cfg["agent"]["algo"]),
                     "algo": cfg["agent"]["algo"], "gripper": cfg["gripper"]["kind"],
                     "episodes": n, "last_eval": ev[-1] if ev else None})
     return out
 
 
-@app.get("/api/runs/{name}")
+@app.get("/api/runs/{name:path}")
 def run_detail(name: str, window: int = 50):
-    run = RESULTS / name
+    run = run_path(name)
     if not (run / "agent.npz").exists():
         raise HTTPException(404, "Eğitim bulunamadı")
     metrics = _read_csv(run / "metrics.csv")
@@ -498,6 +540,12 @@ def run_detail(name: str, window: int = 50):
 
     cfg, agent = load_run(run)
     _, fe = build(cfg)
+    if not isinstance(agent, TabularAgent):     # derin ajan: tablo yok, ağ var
+        return {
+            "name": name, "config": cfg.to_dict(), "curve": curve, "evals": _read_csv(run / "eval.csv"),
+            "marginal": None, "visited": None, "n_states": None, "best": [], "worst": [],
+            "deep": True, "n_params": agent.n_params(),
+        }
     marginal = marginal_q(agent, fe)
     visited = np.flatnonzero(agent.N > 0)
 
@@ -510,7 +558,7 @@ def run_detail(name: str, window: int = 50):
     return {
         "name": name, "config": cfg.to_dict(), "curve": curve, "evals": _read_csv(run / "eval.csv"),
         "marginal": marginal, "visited": int(len(visited)), "n_states": fe.n_states,
-        "best": [describe(s) for s in best], "worst": [describe(s) for s in worst],
+        "best": [describe(s) for s in best], "worst": [describe(s) for s in worst], "deep": False,
     }
 
 

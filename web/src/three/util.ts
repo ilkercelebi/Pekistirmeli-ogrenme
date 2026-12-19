@@ -40,6 +40,13 @@ export function lerpAngle(a: number, b: number, t: number) {
 /** Parçanın θ kapanma yönündeki genişliği (parmakların kapanacağı mesafe). */
 export function extentAlong(p: Part, theta: number) {
   if (p.kind === "disc") return p.length;
+  if (p.kind === "blob" && p.outline) {
+    // çokgenin θ doğrultusundaki izdüşüm genişliği
+    const ux = Math.cos(theta);
+    const uz = Math.sin(theta);
+    const proj = p.outline.map(([dx, dz]) => dx * ux + dz * uz);
+    return Math.max(...proj) - Math.min(...proj);
+  }
   const d = theta - p.angle;
   return Math.abs(p.length * Math.cos(d)) + Math.abs(p.width * Math.sin(d));
 }

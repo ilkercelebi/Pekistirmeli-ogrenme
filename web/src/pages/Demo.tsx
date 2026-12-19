@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type GraspAction, type GripperKind, type Preview } from "../api";
+import { api, type GraspAction, type GripperKind, type Preview, type Shapes } from "../api";
 import GridCanvas, { type Footprint } from "../components/GridCanvas";
 import { Banner, Card, Empty, FeatureChips, Field, OutcomeLegend, PageHead, Seg, Stat, Timeline } from "../components/ui";
 import { useMeta, useMethods, useSimulation } from "../hooks";
@@ -8,7 +8,10 @@ import { C, OUTCOME, fmt } from "../theme";
 
 export default function Demo() {
   const [gripper, setGripper] = useState<GripperKind>("parallel_jaw");
-  const methods = useMethods(gripper);
+  const [shapes, setShapes] = useState<Shapes>("classic");
+  const allMethods = useMethods(gripper);
+  // öğrenen ajanlar yalnızca eğitildikleri parça setinde listelenir
+  const methods = useMemo(() => allMethods.filter((m) => !m.learns || (m.shapes ?? "classic") === shapes), [allMethods, shapes]);
   const [method, setMethod] = useState("heuristic");
   const [seed, setSeed] = useState(7);
   const [speed, setSpeed] = useState(1);
@@ -21,7 +24,7 @@ export default function Demo() {
   const [pv, setPv] = useState<Preview | null>(null);
 
   const meta = useMeta(gripper);
-  const sim = useSimulation(gripper, method, seed);
+  const sim = useSimulation(gripper, method, seed, true, shapes);
   const s = sim.session;
 
   // yöntem listesi değişince geçerli bir seçim kalsın
@@ -75,6 +78,7 @@ export default function Demo() {
   }, [history]);
 
   const learns = !!s?.learns;
+  const deep = !!s?.deep;
   const last = sim.lastEvent;
   const footprints: Footprint[] = [];
   if (last && !sim.event && !last.action.stop) footprints.push({ action: last.action, color: OUTCOME[last.outcome].color });
@@ -127,6 +131,10 @@ export default function Demo() {
             <Field label="Tutucu">
               <Seg value={gripper} onChange={(g) => { setPlaying(false); setGripper(g); }} disabled={sim.busy}
                 options={[{ value: "parallel_jaw", label: "Parmaklı" }, { value: "vacuum", label: "Vakumlu" }]} />
+            </Field>
+            <Field label="Parçalar">
+              <Seg value={shapes} onChange={(v) => { setPlaying(false); setShapes(v); }} disabled={sim.busy}
+                options={[{ value: "classic", label: "Kutu / disk" }, { value: "irregular", label: "Rastgele şekilsiz" }]} />
             </Field>
             <Field label="Kararı veren">
               <select value={method} onChange={(e) => { setPlaying(false); setMethod(e.target.value); }} disabled={sim.busy}>
@@ -194,7 +202,7 @@ export default function Demo() {
         </div>
         <div className="card tight">
           <div className="card-head" style={{ padding: "0 0 10px", border: 0 }}>
-            <h3>Q-haritası</h3><span className="hint">max<sub>θ</sub> Q</span>
+            <h3>Q-haritası</h3><span className="hint">{deep ? "sinir ağının çıktısı · " : ""}max<sub>θ</sub> Q</span>
           </div>
           {s?.qmap ? (
             <GridCanvas meta={meta} mode="q" values={s.qmap.q} size={440} footprints={footprints} onHover={setHover}
@@ -205,16 +213,22 @@ export default function Demo() {
               }} />
           ) : (
             <Empty title="Bu yöntem öğrenmiyor">
-              <p className="muted">Q-haritası yalnızca eğitilmiş Q-learning, SARSA ve Double Q ajanları için vardır. <a href="#/egitim">Eğitim</a> sayfasından bir ajan eğit.</p>
+              <p className="muted">Q-haritası yalnızca eğitilmiş ajanlar (Q-learning, SARSA, Double Q, DQN) için vardır. <a href="#/egitim">Eğitim</a> sayfasından bir ajan eğit.</p>
             </Empty>
           )}
         </div>
         <Card kicker={lookingAt ? "Fare altındaki eylem" : last ? `Son karar · adım ${last.step}` : "Ajanın gözünden"}
           title={lookingAt ? `(${hover?.col}, ${hover?.row}) · θ = ${meta.angles_deg[angle]}°` : last ? (last.action.stop ? "Robot durdu" : `(${last.action.col}, ${last.action.row}) · θ = ${Math.round(last.action.theta_deg ?? 0)}°`) : "Henüz karar yok"}>
+          {deep && (
+            <p className="note" style={{ marginTop: 0 }}>
+              Derin ajan bu özellikleri kullanmaz: kararını doğrudan yükseklik haritasından, sinir ağıyla verir.
+              Özellikler yalnızca karşılaştırma için gösteriliyor.
+            </p>
+          )}
           {(lookingAt?.features ?? last?.features) && <FeatureChips features={(lookingAt?.features ?? last?.features)!} />}
           {lookingAt && (
             <p style={{ marginTop: 8 }}>
-              Tablo hücresi <b className="mono">#{lookingAt.state_id}</b>
+              {deep ? <>Ağın tahmini</> : <>Tablo hücresi <b className="mono">#{lookingAt.state_id}</b></>}
               {lookingAt.q != null && <> · Q = <b className="mono">{fmt(lookingAt.q, 3)}</b></>}
               {lookingAt.wall_hit && <span style={{ color: C.collision }}> · duvara çarpar</span>}
             </p>
@@ -222,7 +236,7 @@ export default function Demo() {
           {!lookingAt && last && (
             <p style={{ marginTop: 8 }}>
               {last.chosen_by === "user" ? "Bu noktayı sen seçtin." : "Bu noktayı ajan seçti."}
-              {last.q != null && <> Tablodaki değeri Q = <b className="mono">{fmt(last.q, 3)}</b>.</>}
+              {last.q != null && <> {deep ? "Ağın tahmini" : "Tablodaki değeri"} Q = <b className="mono">{fmt(last.q, 3)}</b>.</>}
             </p>
           )}
           {!lookingAt && !last && <p>Haritanın üzerinde gezinince ajanın o eylem için gördüğü özellikler burada çıkar.</p>}

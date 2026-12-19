@@ -44,7 +44,7 @@ export default function App() {
           ))}
         </nav>
         <div className="side-foot">
-          <b>Tablo tabanlı pekiştirmeli öğrenme.</b> Q-learning, SARSA ve Double Q-learning; sinir ağı yok.
+          <b>Klasik ve derin pekiştirmeli öğrenme.</b> Tablo tabanlı Q-learning, SARSA ve Double Q-learning; piksel bazlı DQN.
           Simülasyon Python'da çalışır, arayüz React + Three.js.
           <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => setIntro(true)}>Açılışı oynat</button>
         </div>

@@ -3,6 +3,7 @@
 Örnek:
     python train.py --algo q_learning --gripper parallel_jaw --episodes 3000
     python train.py --algo sarsa --gripper vacuum --episodes 3000 --name sarsa_vakum
+    python train.py --algo dqn --gripper parallel_jaw --episodes 3000       # derin ajan (piksel DQN)
 
 Çıktılar results/<isim>/ altına yazılır:
     config.json   tüm parametreler
@@ -25,7 +26,8 @@ from binpick.training import train
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--algo", choices=["q_learning", "sarsa"], default="q_learning")
+    p.add_argument("--algo", choices=["q_learning", "sarsa", "double_q", "dqn"], default="q_learning",
+                   help="dqn: piksel bazlı derin ajan (PyTorch gerekir)")
     p.add_argument("--gripper", choices=["parallel_jaw", "vacuum"], default="parallel_jaw")
     p.add_argument("--episodes", type=int, default=3000)
     p.add_argument("--alpha", type=float, default=None)
@@ -67,7 +69,10 @@ def main():
     run_dir = Path(a.out) / name
 
     _, fe = build(cfg)
-    print(f"[{name}] durum-eylem tablo boyutu: {fe.n_states}  ({' x '.join(map(str, fe.dims))})")
+    if a.algo == "dqn":
+        print(f"[{name}] derin ajan: piksel bazlı DQN (tablo yok, girdi {fe.wall.shape[0]}×{fe.wall.shape[1]} yükseklik haritası)")
+    else:
+        print(f"[{name}] durum-eylem tablo boyutu: {fe.n_states}  ({' x '.join(map(str, fe.dims))})")
 
     t0 = time.time()
     recent = []

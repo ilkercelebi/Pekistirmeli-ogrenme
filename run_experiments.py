@@ -4,6 +4,7 @@
     python run_experiments.py --ablation      # + ablasyon (Q-learning): parmaklıda γ/α/açı, vakumda yüzey_kapalı
     python run_experiments.py --quick         # hızlı deneme: 1 tohum, 300 bölüm, results/quick/ altına
     python run_experiments.py --skip-train    # eğitim yapmadan mevcut sonuçlardan raporu yeniden üret
+    python run_experiments.py --algos dqn     # yalnızca derin ajanı (piksel DQN) eğit; rapor tüm yöntemlerle yenilenir
 
 Tamamlanmış eğitimler atlanır (yarıda kalırsa komut tekrar çalıştırılınca kaldığı yerden devam eder);
 baştan eğitmek için --force. Eğitimler çekirdek sayısına göre paralel koşar.
@@ -48,11 +49,14 @@ TEST_SEED0 = 2_000_000           # eğitimde hiç görülmeyen test kutuları (e
 GIF_SEED = 7
 METRICS = ["success_rate", "collision_rate", "fail_rate", "cleared", "return", "steps"]
 LABEL = {"random": "Rastgele", "heuristic": "Sezgisel", "heuristic_face": "Sezgisel + yüzey bilgisi",
-         "q_learning": "Q-learning", "sarsa": "SARSA", "double_q": "Double Q-learning", "oracle": "Kâhin (üst sınır)"}
+         "q_learning": "Q-learning", "sarsa": "SARSA", "double_q": "Double Q-learning", "dqn": "DQN (piksel, derin)",
+         "oracle": "Kâhin (üst sınır)"}
 GRIPPER = {"parallel_jaw": "Parmaklı tutucu", "vacuum": "Vakumlu tutucu"}
 COLOR = {"random": "#8b949e", "heuristic": "#58a6ff", "heuristic_face": "#3fb950", "q_learning": "#ff7a1a",
-         "sarsa": "#bc8cff", "double_q": "#39c5cf", "oracle": "#d4a72c"}
-LEARNERS = ["q_learning", "sarsa", "double_q"]
+         "sarsa": "#bc8cff", "double_q": "#39c5cf", "dqn": "#f778ba", "oracle": "#d4a72c"}
+TABULAR = ["q_learning", "sarsa", "double_q"]
+DEEP = ["dqn"]                   # derin pekiştirmeli öğrenme (binpick/deep.py, PyTorch gerekir)
+LEARNERS = TABULAR + DEEP
 METHODS = ["random", "heuristic", "heuristic_face", *LEARNERS, "oracle"]
 # Kâhin: gizli bilgiyi (parça kimliği, gerçek kayma olasılığı) bilen politika; ulaşılabilecek üst sınır.
 BASELINES = {"parallel_jaw": ["random", "heuristic", "oracle"],
@@ -79,6 +83,9 @@ ABLATIONS = [
     ("vacuum_nostop", "vacuum", "dur eylemi yok", {"env.allow_stop": False}, False),
     ("vacuum_nostreak", "vacuum", "seri başarısızlık özelliği yok", {"features.streak_grippers": ()}, True),
     ("dq_gamma0.9", "parallel_jaw", "Double Q-learning, γ = 0.9", {"agent.algo": "double_q", "agent.gamma": 0.9}, False),
+    # derin ajan (piksel DQN): veri artırma ve Double DQN hedefinin katkısı
+    ("dqn_noaug", "parallel_jaw", "DQN, simetri ile veri artırma yok", {"agent.algo": "dqn", "agent.dqn_augment": False}, False),
+    ("dqn_nodouble", "parallel_jaw", "DQN, Double DQN hedefi yerine klasik DQN", {"agent.algo": "dqn", "agent.dqn_double": False}, False),
 ]
 
 
@@ -90,6 +97,7 @@ def make_cfg(algo: str, gripper: str, episodes: int, overrides: dict | None = No
     cfg.gripper.kind = gripper
     cfg.agent.algo = algo
     cfg.agent.eps_decay_episodes = max(1, episodes // 2)   # ε eğitimin ilk yarısında azalır
+    cfg.env.shapes = os.environ.get("BINPICK_SHAPES", cfg.env.shapes)   # --shapes (alt süreçlere ortam değişkeniyle geçer)
     for path, value in (overrides or {}).items():
         section, attr = path.split(".")
         setattr(getattr(cfg, section), attr, value)
@@ -250,7 +258,7 @@ def plot_bars(agg: dict, gripper: str, path: Path, n_boxes: int):
     methods = [m for m in METHODS if m in agg]
     x = np.arange(len(keys))
     w = 0.8 / len(methods)
-    fig, ax = plt.subplots(figsize=(10, 4.4))
+    fig, ax = plt.subplots(figsize=(11, 5))
     for i, m in enumerate(methods):
         vals = [agg[m][k] for k, _ in keys]
         err = [agg[m][k + "_seed_std"] or 0 for k, _ in keys]
@@ -258,9 +266,9 @@ def plot_bars(agg: dict, gripper: str, path: Path, n_boxes: int):
                       color=COLOR[m], label=LABEL[m])
         ax.bar_label(bars, labels=[f"{v * 100:.0f}" for v in vals], padding=2, fontsize=8)
     ax.set_xticks(x, [t for _, t in keys])
-    ax.set_ylim(0, 1.1)
+    ax.set_ylim(0, 1.32)
     ax.set_ylabel("oran")
-    ax.legend(ncol=len(methods), fontsize=9, loc="upper center")
+    ax.legend(ncol=min(len(methods), 4), fontsize=9, loc="upper center")
     ax.set_title(f"{GRIPPER[gripper]}: {n_boxes} test kutusu (hata çubuğu = tohumlar arası std)")
     fig.tight_layout()
     fig.savefig(path)
@@ -424,6 +432,13 @@ def vacuum_verdict(agg: dict, abl_rows: list) -> str:
             f"(Q-learning {c1} hücre − sezgisel + yüzey bilgisi).")
 
 
+DEEP_SEED0: dict = {}            # ana deneydeki DQN tohum 0 sonucu (ablasyon tablosunun referans satırı)
+
+
+def deep_seed0(agg_by_gripper: dict) -> dict | None:
+    return DEEP_SEED0.get("parallel_jaw")
+
+
 def ablation_table(rows: list[tuple[str, dict]]) -> list[str]:
     out = ["| Değişiklik | Başarı oranı | Çarpışma oranı | Boşaltılan parça | Getiri |", "|---|---|---|---|---|"]
     for desc, a in rows:
@@ -454,10 +469,15 @@ def results_markdown(agg_by_gripper, ablation_rows, args, img: str, gifs: dict, 
         sec += 1
     if ablation_rows:
         out += [f"### 6.{sec} Ablasyon", ""]
-        pj = [(desc, a) for _, g, desc, a in ablation_rows if g == "parallel_jaw"]
+        pj = [(desc, a) for n, g, desc, a in ablation_rows if g == "parallel_jaw" and not n.startswith("dqn_")]
         if pj:
             out += ["**Parmaklı tutucu** (Q-learning, tohum 0)", ""] + ablation_table(pj)
             out += ["", f"![Ablasyon]({img}/ablation.png)", ""]
+        deep = [(desc, a) for n, g, desc, a in ablation_rows if n.startswith("dqn_")]
+        base = deep_seed0(agg_by_gripper)
+        if deep and base:
+            out += ["**Derin ajan** (piksel DQN, parmaklı tutucu, tohum 0)", ""]
+            out += ablation_table([("DQN, tam model (Double DQN + veri artırma)", base)] + deep) + [""]
         vac = vacuum_comparison(agg_by_gripper.get("vacuum", {}), ablation_rows)
         if any(g == "vacuum" for _, g, _, _ in ablation_rows):
             out += ["**Vakumlu tutucu: kazanç öğrenmeden mi, yalnızca ek bilgiden mi?** Sezgisele Q-learning'in "
@@ -476,8 +496,26 @@ def results_markdown(agg_by_gripper, ablation_rows, args, img: str, gifs: dict, 
 # ------------------------------------------------------------------ ana akış
 
 
+def irregular_markdown(agg_by_gripper: dict, a, img: str) -> str:
+    """README'nin şekilsiz parça bölümü: her tutucu için tablo, çubuk grafik, eğri ve GIF."""
+    out = [f"_Otomatik üretildi: `python run_experiments.py --shapes irregular` · {dt.date.today().isoformat()} · "
+           f"{len(a.seeds)} tohum × {a.episodes} bölüm · {a.test_boxes} test kutusu (eğitimde görülmeyen şekiller)._", ""]
+    for g, agg in agg_by_gripper.items():
+        out += [f"**{GRIPPER[g]}, şekilsiz parçalar**", "", results_table(agg), "",
+                f"![{GRIPPER[g]} şekilsiz]({img}/bars_{g}.png)", ""]
+        if (Path(a.img_dir or "") / f"learning_curves_{g}.png").exists():
+            out += [f"![{GRIPPER[g]} şekilsiz eğitim eğrileri]({img}/learning_curves_{g}.png)", ""]
+        gif = next(Path(a.img_dir or "").glob(f"dqn_{g}.gif"), None) if a.img_dir else None
+        if gif:
+            out += [f"![DQN, {GRIPPER[g]}, şekilsiz parçalar]({img}/{gif.name})", ""]
+    return "\n".join(out).rstrip()
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--shapes", default="classic", choices=["classic", "irregular"],
+                   help="parça seti: classic (kutu + disk) ya da irregular (rastgele şekilsiz; results/irregular, "
+                        "docs/img/irregular, README'nin SEKILSIZ bloğu)")
     p.add_argument("--quick", action="store_true", help="hızlı deneme (1 tohum, 300 bölüm, results/quick)")
     p.add_argument("--episodes", type=int, default=None)
     p.add_argument("--seeds", type=int, nargs="+", default=None)
@@ -487,6 +525,7 @@ def parse_args(argv=None):
     p.add_argument("--eval-episodes", type=int, default=20, help="eğitim sırasındaki ara değerlendirme kutusu")
     p.add_argument("--ablation", action="store_true")
     p.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    p.add_argument("--deep-workers", type=int, default=3, help="aynı anda eğitilecek derin ajan sayısı")
     p.add_argument("--out", default=None)
     p.add_argument("--force", action="store_true", help="tamamlanmış eğitimleri de baştan çalıştır")
     p.add_argument("--skip-train", action="store_true")
@@ -497,11 +536,14 @@ def parse_args(argv=None):
     a.episodes = a.episodes or (300 if a.quick else 3000)
     a.seeds = a.seeds if a.seeds is not None else ([0] if a.quick else [0, 1, 2])
     a.test_boxes = a.test_boxes or (30 if a.quick else 200)
-    a.out = Path(a.out or (ROOT / "results" / "quick" if a.quick else ROOT / "results"))
+    os.environ["BINPICK_SHAPES"] = a.shapes
+    irr = a.shapes == "irregular"
+    base = ROOT / "results" / "irregular" if irr else ROOT / "results"
+    a.out = Path(a.out or (base / "quick" if a.quick else base))
     if a.readme is None and not a.quick:
         a.readme = str(ROOT / "README.md")
     if a.img_dir is None and not a.quick:
-        a.img_dir = str(ROOT / "docs" / "img")
+        a.img_dir = str(ROOT / "docs" / "img" / "irregular" if irr else ROOT / "docs" / "img")
     return a
 
 
@@ -516,6 +558,10 @@ def main(argv=None):
     jobs = [{"name": f"{algo}_{g}_s{s}", "dir": str(out / f"{algo}_{g}_s{s}"), "algo": algo, "gripper": g,
              "seed": s, "episodes": a.episodes, "eval_episodes": a.eval_episodes, "force": a.force}
             for g in a.grippers for algo in a.algos for s in a.seeds]
+    # rapor: eğitilmesi istenmeyen ama sonucu olan öğrenenler de tabloya girer (ör. --algos dqn)
+    report_jobs = jobs + [{"name": f"{algo}_{g}_s{s}", "dir": str(out / f"{algo}_{g}_s{s}"), "algo": algo, "gripper": g}
+                          for g in a.grippers for algo in LEARNERS if algo not in a.algos for s in a.seeds
+                          if is_complete(out / f"{algo}_{g}_s{s}", 1)]
     ablations = [r for r in ABLATIONS if r[1] in a.grippers] if a.ablation else []
     abl_jobs = []
     for name, g, _, ov, all_seeds in ablations:
@@ -525,14 +571,18 @@ def main(argv=None):
                              "gripper": g, "seed": s, "episodes": a.episodes, "eval_episodes": a.eval_episodes,
                              "force": a.force, "overrides": ov})
     if not a.skip_train:
-        run_pool(train_job, jobs + abl_jobs, a.workers, "Eğitim")
+        is_deep = lambda j: j["algo"] in DEEP or (j.get("overrides") or {}).get("agent.algo") in DEEP  # noqa: E731
+        tab = [j for j in jobs + abl_jobs if not is_deep(j)]
+        deep = [j for j in jobs + abl_jobs if is_deep(j)]
+        run_pool(train_job, tab, a.workers, "Eğitim (tablo)")
+        run_pool(train_job, deep, min(a.workers, a.deep_workers), "Eğitim (derin, piksel DQN)")
 
     # 2) değerlendirme
     ejobs = []
     for g in a.grippers:
         for m in BASELINES[g]:
             ejobs.append({"key": f"{m}|{g}", "method": m, "gripper": g, "n": a.test_boxes})
-        for j in jobs:
+        for j in report_jobs:
             if j["gripper"] == g and is_complete(Path(j["dir"]), 1):
                 ejobs.append({"key": f"{j['name']}|{g}", "method": j["algo"], "dir": j["dir"], "gripper": g, "n": a.test_boxes})
     for j in abl_jobs:
@@ -549,8 +599,8 @@ def main(argv=None):
     for g in a.grippers:
         groups = {m: [f"{m}|{g}"] for m in BASELINES[g]}
         dirs = {}
-        for algo in a.algos:
-            names = [j["name"] for j in jobs if j["gripper"] == g and j["algo"] == algo and f"{j['name']}|{g}" in per_run]
+        for algo in LEARNERS:
+            names = [j["name"] for j in report_jobs if j["gripper"] == g and j["algo"] == algo and f"{j['name']}|{g}" in per_run]
             if names:
                 groups[algo] = [f"{n}|{g}" for n in names]
                 dirs[algo] = [out / n for n in names]
@@ -575,6 +625,9 @@ def main(argv=None):
                 qtables[g] = f"qtable_{g}.png"
                 plot_qtable(best, g, report / qtables[g])
         plot_bars(agg_by_gripper[g], g, report / f"bars_{g}.png", a.test_boxes)
+    key0 = "dqn_parallel_jaw_s0|parallel_jaw"
+    if key0 in per_run:
+        DEEP_SEED0["parallel_jaw"] = aggregate(per_run, {"dqn": [key0]})["dqn"]
     abl_rows = []   # (isim, tutucu, açıklama, tohumlar üzerinden birleştirilmiş sonuç)
     for name, g, desc, _, _ in ablations:
         keys = [f"{j['name']}|abl" for j in abl_jobs if j["row"] == name]
@@ -582,7 +635,7 @@ def main(argv=None):
         if row:
             abl_rows.append((name, g, desc, row))
     if abl_rows:
-        pj = [(n, r) for n, g, _, r in abl_rows if g == "parallel_jaw"]
+        pj = [(n, r) for n, g, _, r in abl_rows if g == "parallel_jaw" and not n.startswith("dqn_")]
         if pj:
             plot_ablation(pj, report / "ablation.png", "Ablasyon: Q-learning, parmaklı tutucu (test kutuları)")
         vac = vacuum_comparison(agg_by_gripper.get("vacuum", {}), abl_rows)
@@ -630,8 +683,11 @@ def main(argv=None):
         readme = Path(a.readme)
         img_rel = os.path.relpath(a.img_dir or report, readme.parent).replace(os.sep, "/")
         text = readme.read_text()
-        text = replace_block(text, "SONUCLAR", results_markdown(agg_by_gripper, abl_rows, a, img_rel, gifs, qtables))
-        text = replace_block(text, "OZET", f"**Ana bulgu:** {headline(agg_by_gripper)}")
+        if a.shapes == "irregular":
+            text = replace_block(text, "SEKILSIZ", irregular_markdown(agg_by_gripper, a, img_rel))
+        else:
+            text = replace_block(text, "SONUCLAR", results_markdown(agg_by_gripper, abl_rows, a, img_rel, gifs, qtables))
+            text = replace_block(text, "OZET", f"**Ana bulgu:** {headline(agg_by_gripper)}")
         readme.write_text(text)
         print(f"README güncellendi → {readme}")
     (report / "headline.txt").write_text(headline(agg_by_gripper) + "\n")

@@ -1,4 +1,4 @@
-# Düzensiz Kutulardan Parça Alma (Bin Picking) İçin Tablo Tabanlı Pekiştirmeli Öğrenme ile Optimal Kavrama Seçimi
+# Düzensiz Kutulardan Parça Alma (Bin Picking) İçin Klasik ve Derin Pekiştirmeli Öğrenme ile Optimal Kavrama Seçimi
 
 **İlker Çelebi** · 26472628010 · Derin Pekiştirmeli Öğrenme
 
@@ -8,17 +8,38 @@
 
 ---
 
+## Vizeden finale
+
+Proje iki aşamada geliştirildi. Vizede (13 Kasım 2026) klasik, tablo tabanlı çözüm sunuldu; finalde aynı problem derin pekiştirmeli öğrenmeyle de çözüldü ve iki yaklaşım karşılaştırıldı.
+
+| | Vize: klasik RL | Final: derin RL |
+|---|---|---|
+| Yöntem | Q-learning, SARSA, Double Q-learning | Piksel bazlı DQN (Double DQN hedefi) |
+| Girdi | 10 elle tasarlanmış özellik (yükseklik, duvar, hizalama…) | Ham 44 × 44 yükseklik haritası + robotun hafızası |
+| Q fonksiyonu | Tablo: 38.880 hücre (vakum 3.456) | Tam evrişimli sinir ağı: 187 bin parametre |
+| Tasarım emeği | Özellikler hata teşhisiyle adım adım seçildi (bölüm 4.1.1) | Ağ kendisi öğreniyor; yalnız kutu simetrisi veri artırmada kullanıldı |
+| Okunabilirlik | Her hücre okunabilir ("duvar = çarpar") | Okunmuyor; yalnız Q-haritası görülebiliyor |
+| Eğitim | ~8 dk, işlemci | ~42 dk, Apple GPU |
+| Başarı (parmaklı / vakum) | **%91.5 / %85.1** | **%89.9 / %81.8**, iki tutucuda da 0 çarpışma |
+| Rastgele şekilsiz parçalar (parmaklı / vakum) | %92.7 / %94.1 | **%89.7 / %94.1**: kod değişmeden, hiç görülmemiş şekillerde |
+
+Ortam, ödül, ε takvimi, γ, dur kuralı ve 200 test kutusu iki aşamada da aynıdır; değişen tek şey Q fonksiyonudur. Ayrıntılar: yöntem bölüm 4.3, sonuçlar bölüm 6 ("Tablo mu, derin mi?").
+
+Finalde ikinci bir senaryo da eklendi: **her bölümde yeniden üretilen, rastgele şekilsiz parçalar** (girintili kenar, eğimli ve tümsekli üst yüzey). Ajan parçayı yalnızca derinlik görüntüsünde görür ve kavramayı oradan seçer (bölüm 6.5).
+
 ## Özet
 
 Endüstriyel bin picking problemlerinde robot, kutuya rastgele yığılmış parçaları tek tek almalıdır. Yanlış seçilen bir kavrama noktası tutucunun kutu duvarına çarpmasına ya da parçanın tutucudan kayıp düşmesine yol açar. Bu çalışmada problem bir Markov Karar Süreci (MDP) olarak modellendi. Durum, derinlik kamerasından alınan yükseklik haritasıdır; eylem, görüntü koordinatlarındaki kavrama noktası $(x, y)$ ile bilek açısı $\theta$'dır. Ödüller ödev tanımındaki gibidir: başarılı alma $+1$, çarpışma $-1$, başarısız kavrama $-0.2$.
 
-Problem, **derin öğrenme kullanmadan, tablo tabanlı** pekiştirmeli öğrenmeyle çözüldü. Her aday kavrama eylemi, yükseklik haritasından ve robotun kendi hafızasından çıkarılan 7–10 ayrık özelliğe indirgendi (durum-eylem kümeleme). **Q-learning**, **SARSA** ve **Double Q-learning**, sinir ağı olmadan bir Q tablosu öğrenir (parmaklıda 38.880, vakumda 3.456 hücre). Robot, kutuda alınabilir parça kalmadığına karar verince **durabilir**. Tablo değerleri görüntünün her pikseline yerleştirilerek literatürdeki "piksel bazlı Q-haritası" fikri derin öğrenme olmadan elde edildi. Yöntemler, kendi yazdığımız 2.5 boyutlu bir kutu simülasyonunda rastgele seçim, elle yazılmış bir sezgisel kural ve gizli bilgiyi bilen bir **kâhin** (üst sınır) ile karşılaştırıldı. Özellikler, kalan hatalar teşhis edilip kâhinle karşılaştırılarak adım adım seçildi (bölüm 4.1.1).
+Problem önce **derin öğrenme kullanmadan, tablo tabanlı** pekiştirmeli öğrenmeyle çözüldü. Her aday kavrama eylemi, yükseklik haritasından ve robotun kendi hafızasından çıkarılan 7–10 ayrık özelliğe indirgendi (durum-eylem kümeleme). **Q-learning**, **SARSA** ve **Double Q-learning**, sinir ağı olmadan bir Q tablosu öğrenir (parmaklıda 38.880, vakumda 3.456 hücre). Robot, kutuda alınabilir parça kalmadığına karar verince **durabilir**. Tablo değerleri görüntünün her pikseline yerleştirilerek literatürdeki "piksel bazlı Q-haritası" fikri derin öğrenme olmadan elde edildi. Yöntemler, kendi yazdığımız 2.5 boyutlu bir kutu simülasyonunda rastgele seçim, elle yazılmış bir sezgisel kural ve gizli bilgiyi bilen bir **kâhin** (üst sınır) ile karşılaştırıldı. Özellikler, kalan hatalar teşhis edilip kâhinle karşılaştırılarak adım adım seçildi (bölüm 4.1.1).
 
 <!-- OZET:BASLA (run_experiments.py doldurur) -->
 **Ana bulgu:** Parmaklı tutucu ile Q-learning, eğitimde görülmemiş test kutularında **%91.5** başarı oranına ulaştı ve en yüksek nokta sezgiselini (%70.6) 20.9 puan farkla geçti; çarpışma oranı %0.0, kutunun %99.8'i boşaltıldı. Rastgele seçimde başarı %3.3, çarpışma %32.4. Gizli bilgiyi bilen kâhin politika %96.6 başarıya ulaşıyor; öğrenen ajan bu üst sınırın **%95**'ine erişti.
 <!-- OZET:BITIR -->
 
 Vakumlu tutucuda SARSA **%85.1** başarı oranına ulaştı (sezgisel + yüzey bilgisi %70.2, kâhin %94.4). Ablasyonlar, bu problemde ardışık kararların etkisinin zayıf olduğunu (γ = 0 ≈ γ = 0.5) ve yüksek γ'da Q-learning'in çöküşünü Double Q-learning'in önlediğini (%40.6 → %89.8) gösteriyor.
+
+**Derin pekiştirmeli öğrenme.** Aynı problem ikinci aşamada, elle tasarlanmış hiçbir özellik kullanmadan yükseklik haritasını doğrudan alan **piksel bazlı bir DQN** ile de çözüldü (187 bin parametreli tam evrişimli Q-ağı, Double DQN hedefi, simetri ile veri artırma; bölüm 4.3). DQN parmaklı tutucuda **%89.9 ± 0.7**, vakumda **%81.8 ± 1.6** başarı oranına ulaştı ve iki tutucuda da hiç çarpışmadı. Bu, parmaklıda en iyi tablo ajanının 1.6 puan, vakumda 3.3 puan gerisinde: tablo ajanının birkaç tur özellik mühendisliğiyle ulaştığı başarımın çok yakınına ham görüntüden ulaşıyor. Bedeli okunabilirlik ve süre: Q değerleri artık okunabilir bir tabloda değil, bir ağda; eğitim Apple GPU'sunda yaklaşık 5 kat uzun sürüyor. DQN ablasyonları, veri artırmanın (%90.6 → %77.3) ve Double DQN hedefinin (%90.6 → %85.8) derin ajan için kritik olduğunu gösteriyor.
 
 ---
 
@@ -34,13 +55,17 @@ Kötü bir karar üç tür hataya yol açar:
 
 Bu kararı elle yazılmış kurallarla vermek zordur, çünkü parçaların şekli, yığılma biçimi ve tutucu geometrisi birlikte etkilidir. Pekiştirmeli öğrenme, ajanın **deneme-yanılma ile** ve yalnızca ödül sinyalini kullanarak iyi kavrama kararlarını öğrenmesini sağlar.
 
-### Neden derin pekiştirmeli öğrenme değil?
+### Önce klasik, sonra derin
 
-Literatürdeki yaygın çözüm, görüntüden doğrudan piksel bazlı Q-haritası üreten tam evrişimli ağlardır (ör. Zeng vd., 2018). Bu çalışmada dersin kapsamına uygun olarak **klasik (tablo tabanlı) pekiştirmeli öğrenme** kullanıldı:
+Literatürdeki yaygın çözüm, görüntüden doğrudan piksel bazlı Q-haritası üreten tam evrişimli ağlardır (ör. Zeng vd., 2018). Bu çalışma iki aşamada ilerledi.
+
+**Birinci aşama: klasik (tablo tabanlı) pekiştirmeli öğrenme** (bölüm 4.1–4.2). Dersin ödev kapsamı buydu:
 
 - Öğrenilen model **tamamen yorumlanabilir**: her tablo hücresi "yüksek, düz, duvardan uzak, parmaklar boşta…" gibi okunabilir bir durumu temsil eder.
 - GPU gerekmez; eğitim dizüstü bilgisayarda dakikalar sürer.
 - Problem yapısının (durum tasarımı, ödül, keşif) etkisi açıkça incelenebilir.
+
+**İkinci aşama: derin pekiştirmeli öğrenme** (bölüm 4.3). Tablo yönteminin en büyük sınırı, ajanın ancak bizim elle tasarladığımız özelliklerin ayırt ettiğini öğrenebilmesidir. Bu sınırı kaldırmak için aynı problem, yükseklik haritasını doğrudan alan **piksel bazlı bir DQN** ile de çözüldü ve iki yaklaşım aynı ortamda, aynı ödülle, aynı 200 test kutusunda karşılaştırıldı.
 
 ---
 
@@ -97,7 +122,7 @@ Burada $e$ parçanın uzunluk oranı (disk için 0), $\Delta\theta$ kapanma yön
 
 ---
 
-## 4. Yöntem: Tablo Tabanlı Q-Öğrenme
+## 4. Yöntem: Tablo Tabanlı ve Derin Q-Öğrenme
 
 ### 4.1 Durum-eylem kümeleme
 
@@ -161,7 +186,23 @@ Tek tablodaki $\max$ işlemi, gürültülü tahminlerin en büyüğünü seçti�
 - İndirim: $\gamma = 0.5$. Bu değer, sonraki parçaları açığa çıkaran alımların değerini hesaba katar.
 - Q tablosu sıfırla başlar. Ödüllerin çoğu negatif olduğundan denenmemiş durumlar başta cazip görünür ve bu doğal bir keşif sağlar.
 
-### 4.3 Karşılaştırma yöntemleri
+### 4.3 Derin yöntem: piksel bazlı DQN
+
+Tablo ajanları, her aday kavramayı elle tasarlanmış 8–10 ayrık özelliğe indirgiyordu. Derin ajan bu adımı atlar: **ham gözlemi doğrudan bir sinir ağına verir** ve ağ, her piksel ve her bilek açısı için bir Q değeri üretir (`binpick/deep.py`):
+
+$$Q_\theta(s, \cdot) = f_\theta(x) \in \mathbb{R}^{A \times 44 \times 44}, \qquad x \in \mathbb{R}^{4 \times 44 \times 44}$$
+
+- **Girdi (4 kanal):** yükseklik haritası (duvar yüksekliğine bölünmüş), duvar maskesi, robotun bu bölümdeki başarısızlık hafızası ve üst üste başarısızlık sayısı (sabit bir kanal). Tablo ajanının gördüğü bilginin aynısı; ama özellik ya da kova yok.
+- **Ağ:** tam evrişimli (fully convolutional), altı 3×3 evrişim katmanı ve bir 1×1 çıkış katmanı; genişleyen (dilated) evrişimlerle her pikselin görüş alanı yaklaşık 33 cm, tutucunun ayak izini ve çevresindeki parçaları kapsar. 64 kanal, **187 bin parametre**. Çıktı girdiyle aynı boyutta olduğu için ağın çıktısı doğrudan bir **Q-haritası**dır.
+- **Öğrenme: DQN** (Mnih vd., 2015). Her kavrama (durum, eylem, ödül, sonraki durum) 10.000 geçişlik bir **deneyim tekrarı** tamponuna yazılır; her adımda tampondan rastgele 32 geçişlik bir yığın çekilir. Hedef, 500 güncellemede bir kopyalanan bir **hedef ağdan** okunur ve **Double DQN** biçimindedir (van Hasselt vd., 2016): sonraki durumun en iyi eylemi çevrimiçi ağla seçilir, değeri hedef ağdan okunur:
+
+$$y = r + \gamma \cdot \max\Big(Q_{\bar\theta}\big(s', \arg\max_{a'} Q_\theta(s', a')\big),\ 0\Big), \qquad \mathcal{L} = \mathrm{Huber}\big(Q_\theta(s, a) - y\big)$$
+
+  Buradaki $\max(\cdot, 0)$, tablo ajanlarındaki gibi "dur" eyleminin değeridir. Yalnızca seçilen eylemin pikseli kayba girer. Adam, öğrenme hızı $3 \cdot 10^{-4}$.
+- **Veri artırma:** kutu ve tutucu yatay, dikey ve köşegen yansımalar altında simetriktir. Eğitim yığınındaki her örnek rastgele yansıtılır; eylemin koordinatları ve bilek açısı buna göre değişir (yansımada 45° ↔ 135°, köşegende 0° ↔ 90°). Bir deneyim böylece sekiz farklı durum gibi kullanılır.
+- **Tablo ajanlarıyla aynı olanlar:** ortam, ödül, bölüm sayısı (3000), ε takvimi (ilk yarıda 1.0 → 0.05), γ = 0.5, "en iyi kavramanın Q değeri 0'ın altındaysa dur" kuralı, tohumlar ve 200 test kutusu. Karşılaştırmada değişen tek şey, Q fonksiyonunun **elle tasarlanmış özellikler üzerinde bir tablo** mu, yoksa **ham görüntü üzerinde bir sinir ağı** mı olduğudur.
+
+### 4.4 Karşılaştırma yöntemleri
 
 - **Rastgele:** aday eylemlerden düzgün dağılımla seçim (alt sınır).
 - **Kâhin (üst sınır):** ajanın göremediği gizli bilgiyi (parça kimlikleri, üstü kapalı parçalar, her kavramanın gerçek kayma olasılığı) kullanır; başarılı olabilecek kavramalar arasında kayma olasılığı en düşük olanı seçer, alınabilir parça kalmayınca durur. Aynı eylem kümesiyle bundan iyisi yapılamaz (`binpick/oracle.py`).
@@ -174,12 +215,13 @@ Tek tablodaki $\max$ işlemi, gürültülü tahminlerin en büyüğünü seçti�
 
 | Parametre | Değer |
 |---|---|
-| Yöntemler | Rastgele, Sezgisel (vakumda + yüzey bilgisi), Q-learning, SARSA, Double Q-learning, Kâhin (üst sınır) |
+| Yöntemler | Rastgele, Sezgisel (vakumda + yüzey bilgisi), Q-learning, SARSA, Double Q-learning, DQN (piksel, derin), Kâhin (üst sınır) |
 | Tutucular | Parmaklı, vakumlu |
 | Eğitim | yöntem ve tutucu başına 3 tohum (0, 1, 2) × 3000 bölüm; ε eğitimin ilk yarısında 1.0 → 0.05 |
 | Ara değerlendirme | her 250 bölümde 20 kutuda açgözlü (ε = 0) politika |
 | Test | eğitimde görülmemiş 200 sabit tohumlu kutu, $\varepsilon = 0$; tüm yöntemler aynı kutularda |
-| Ablasyon | Q-learning, parmaklı (tohum 0): γ ∈ {0, 0.5, 0.9}, sabit α, tek bilek açısı, hizalama / yüzey / hafıza özelliklerinin her biri çıkarılarak, kaba kovalar, dur eylemi olmadan, Double Q-learning γ = 0.9; vakum: *yüzeyi kapatan parça* olmadan (3 tohum), hafıza olmadan ve dur eylemi olmadan (tohum 0) |
+| Ablasyon | Q-learning, parmaklı (tohum 0): γ ∈ {0, 0.5, 0.9}, sabit α, tek bilek açısı, hizalama / yüzey / hafıza özelliklerinin her biri çıkarılarak, kaba kovalar, dur eylemi olmadan, Double Q-learning γ = 0.9; vakum: *yüzeyi kapatan parça* olmadan (3 tohum), hafıza olmadan ve dur eylemi olmadan (tohum 0); DQN, parmaklı (tohum 0): veri artırma olmadan, Double DQN hedefi yerine klasik DQN hedefiyle |
+| Donanım | Apple M4 dizüstü; tablo ajanları işlemcide, DQN Apple GPU'sunda (PyTorch, MPS) |
 
 Bütün deney tek komutla tekrar üretilebilir: `python run_experiments.py --ablation` (bkz. [Kurulum](#kurulum-ve-çalıştırma)).
 
@@ -190,7 +232,7 @@ Bütün deney tek komutla tekrar üretilebilir: `python run_experiments.py --abl
 ## 6. Sonuçlar
 
 <!-- SONUCLAR:BASLA (run_experiments.py doldurur; elle düzenlemeyin) -->
-_Bu bölüm `run_experiments.py` tarafından üretildi (2026-10-19). Ayar: 3 tohum × 3000 eğitim bölümü; test: eğitimde görülmemiş 200 kutu, keşif kapalı (ε = 0). ± değerleri tohumlar arası standart sapmadır._
+_Bu bölüm `run_experiments.py` tarafından üretildi (2026-12-07). Ayar: 3 tohum × 3000 eğitim bölümü; test: eğitimde görülmemiş 200 kutu, keşif kapalı (ε = 0). ± değerleri tohumlar arası standart sapmadır._
 
 ### 6.1 Parmaklı tutucu
 
@@ -201,6 +243,7 @@ _Bu bölüm `run_experiments.py` tarafından üretildi (2026-10-19). Ayar: 3 toh
 | **Q-learning** (3 tohum) | %91.5 ± 0.2 | %0.0 ± 0.0 | %8.5 ± 0.2 | %99.8 ± 0.2 | 9.54 ± 0.03 | 10.91 ± 0.02 |
 | SARSA (3 tohum) | %90.2 ± 0.6 | %0.0 ± 0.0 | %9.8 ± 0.6 | %99.9 ± 0.0 | 9.53 ± 0.03 | 11.11 ± 0.12 |
 | Double Q-learning (3 tohum) | %90.5 ± 0.7 | %0.2 ± 0.1 | %9.4 ± 0.7 | %100.0 ± 0.0 | 9.52 ± 0.05 | 11.03 ± 0.15 |
+| DQN (piksel, derin) (3 tohum) | %89.9 ± 0.7 | %0.0 ± 0.0 | %10.1 ± 0.7 | %99.6 ± 0.2 | 9.49 ± 0.04 | 11.13 ± 0.08 |
 | Kâhin (üst sınır) | %96.6 | %0.0 | %3.4 | %100.0 | 9.72 | 10.19 |
 
 ![Eğitim eğrileri](docs/img/learning_curves_parallel_jaw.png)
@@ -221,6 +264,7 @@ _Bu bölüm `run_experiments.py` tarafından üretildi (2026-10-19). Ayar: 3 toh
 | Q-learning (3 tohum) | %82.0 ± 0.7 | %0.1 ± 0.0 | %18.0 ± 0.7 | %89.3 ± 0.7 | 8.31 ± 0.05 | 10.91 ± 0.19 |
 | **SARSA** (3 tohum) | %85.1 ± 0.7 | %0.1 ± 0.0 | %14.8 ± 0.7 | %89.0 ± 0.3 | 8.39 ± 0.02 | 10.36 ± 0.09 |
 | Double Q-learning (3 tohum) | %80.4 ± 1.7 | %0.1 ± 0.1 | %19.5 ± 1.7 | %89.7 ± 0.2 | 8.30 ± 0.04 | 11.22 ± 0.31 |
+| DQN (piksel, derin) (3 tohum) | %81.8 ± 1.6 | %0.0 ± 0.0 | %18.2 ± 1.6 | %90.3 ± 0.2 | 8.31 ± 0.08 | 11.52 ± 0.55 |
 | Kâhin (üst sınır) | %94.4 | %0.0 | %5.6 | %90.8 | 8.78 | 9.55 |
 
 ![Eğitim eğrileri](docs/img/learning_curves_vacuum.png)
@@ -265,6 +309,14 @@ _Bu bölüm `run_experiments.py` tarafından üretildi (2026-10-19). Ayar: 3 toh
 
 ![Ablasyon](docs/img/ablation.png)
 
+**Derin ajan** (piksel DQN, parmaklı tutucu, tohum 0)
+
+| Değişiklik | Başarı oranı | Çarpışma oranı | Boşaltılan parça | Getiri |
+|---|---|---|---|---|
+| DQN, tam model (Double DQN + veri artırma) | %90.6 | %0.0 | %100.0 | 9.55 |
+| DQN, simetri ile veri artırma yok | %77.3 | %0.0 | %96.7 | 8.61 |
+| DQN, Double DQN hedefi yerine klasik DQN | %85.8 | %0.0 | %99.9 | 9.40 |
+
 **Vakumlu tutucu: kazanç öğrenmeden mi, yalnızca ek bilgiden mi?** Sezgisele Q-learning'in gördüğü `yüzey_kapalı` bilgisi verilir (aday noktalar önce üzerinde durdukları düz yüzey daha yüksek bir yüzeye değmeyenlerle sınırlanır); Q-learning de bu özellik olmadan eğitilir.
 
 | Yöntem | Yüzey bilgisi | Q tablosu | Başarı oranı | Çarpışma oranı | Boşaltılan parça | Getiri |
@@ -279,6 +331,62 @@ Yüzey bilgisinin etkisi (başarı oranı, puan): sezgiselde **+1.9**, Q-learnin
 ![Vakum ablasyonu](docs/img/ablation_vacuum.png)
 <!-- SONUCLAR:BITIR -->
 
+### 6.5 Rastgele şekilsiz parçalar: görüntüden kavrama
+
+Kutu ve disk sahnesinde parçaların biçimi önceden belliydi; tablo ajanının özellikleri (genişlik, hizalama, eksen ortası) bu biçimlere göre tasarlandı. Finalde ikinci bir senaryo eklendi (`EnvConfig.shapes = "irregular"`): her parça her bölümde **yeniden, rastgele** üretilir.
+- **Kenar:** yarıçapı açıyla düzensiz değişen (2.–5. harmonikler) bir çokgen; girintili, içbükey olabiliyor; bir eksende 2.3 kata kadar uzatılmış.
+- **Üst yüzey:** eğimli (en çok 0.12 cm/cm) ve üzerinde tümsek var (en çok 0.8 cm); vantuzun oturacağı düz yüzey artık her yerde yok.
+- **Fizik:** kavramanın sonucu parçanın parametrelerinden değil **piksel maskesinden** hesaplanıyor: parmak bölgesine parçanın kendisi ya da komşusu giriyorsa parmak inemiyor; vantuzun altındaki yüzey aynı parçaya ait ve düz değilse sızdırıyor; kayma olasılığı maskeden hesaplanan ağırlık merkezi ve uzun eksene (PCA) göre.
+
+DQN'nin girdisi hiç değişmedi: aynı ham yükseklik haritası. Test kutularındaki şekillerin hiçbiri eğitimde görülmedi.
+
+<!-- SEKILSIZ:BASLA -->
+_Otomatik üretildi: `python run_experiments.py --shapes irregular` · 2026-12-19 · 3 tohum × 3000 bölüm · 200 test kutusu (eğitimde görülmeyen şekiller)._
+
+**Parmaklı tutucu, şekilsiz parçalar**
+
+| Yöntem | Başarı oranı | Çarpışma oranı | Başarısız kavrama | Boşaltılan parça | Getiri | Adım |
+|---|---|---|---|---|---|---|
+| Rastgele | %4.3 | %32.4 | %63.4 | %10.8 | -9.97 | 24.68 |
+| Sezgisel | %66.8 | %0.0 | %33.2 | %99.0 | 8.59 | 15.42 |
+| **Q-learning** (3 tohum) | %92.7 ± 0.2 | %0.0 ± 0.0 | %7.3 ± 0.2 | %100.0 ± 0.0 | 9.62 ± 0.01 | 10.68 ± 0.04 |
+| SARSA (3 tohum) | %91.2 ± 0.5 | %0.0 ± 0.0 | %8.8 ± 0.5 | %100.0 ± 0.0 | 9.58 ± 0.01 | 10.88 ± 0.06 |
+| Double Q-learning (3 tohum) | %92.4 ± 0.7 | %0.0 ± 0.0 | %7.6 ± 0.7 | %100.0 ± 0.0 | 9.61 ± 0.02 | 10.73 ± 0.08 |
+| DQN (piksel, derin) (3 tohum) | %89.7 ± 1.5 | %0.0 ± 0.0 | %10.3 ± 1.5 | %99.8 ± 0.1 | 9.49 ± 0.07 | 11.20 ± 0.27 |
+| Kâhin (üst sınır) | %96.4 | %0.0 | %3.6 | %100.0 | 9.72 | 10.20 |
+
+![Parmaklı tutucu şekilsiz](docs/img/irregular/bars_parallel_jaw.png)
+
+![Parmaklı tutucu şekilsiz eğitim eğrileri](docs/img/irregular/learning_curves_parallel_jaw.png)
+
+**Vakumlu tutucu, şekilsiz parçalar**
+
+| Yöntem | Başarı oranı | Çarpışma oranı | Başarısız kavrama | Boşaltılan parça | Getiri | Adım |
+|---|---|---|---|---|---|---|
+| Rastgele | %5.1 | %10.1 | %84.9 | %12.8 | -5.40 | 24.68 |
+| Sezgisel | %84.4 | %0.0 | %15.6 | %99.5 | 9.34 | 11.82 |
+| Sezgisel + yüzey bilgisi | %84.7 | %0.0 | %15.3 | %99.7 | 9.37 | 11.76 |
+| **Q-learning** (3 tohum) | %94.1 ± 0.2 | %0.0 ± 0.0 | %5.9 ± 0.2 | %100.0 ± 0.0 | 9.66 ± 0.01 | 10.51 ± 0.05 |
+| SARSA (3 tohum) | %94.1 ± 0.0 | %0.0 ± 0.0 | %5.9 ± 0.0 | %100.0 ± 0.0 | 9.66 ± 0.00 | 10.50 ± 0.01 |
+| Double Q-learning (3 tohum) | %93.1 ± 0.7 | %0.0 ± 0.0 | %6.9 ± 0.7 | %99.9 ± 0.1 | 9.61 ± 0.01 | 10.68 ± 0.11 |
+| DQN (piksel, derin) (3 tohum) | %94.1 ± 0.2 | %0.0 ± 0.0 | %5.9 ± 0.2 | %99.9 ± 0.1 | 9.64 ± 0.02 | 10.53 ± 0.04 |
+| Kâhin (üst sınır) | %96.8 | %0.0 | %3.2 | %100.0 | 9.73 | 10.16 |
+
+![Vakumlu tutucu şekilsiz](docs/img/irregular/bars_vacuum.png)
+
+![Vakumlu tutucu şekilsiz eğitim eğrileri](docs/img/irregular/learning_curves_vacuum.png)
+<!-- SEKILSIZ:BITIR -->
+
+| Sezgisel kural (parmaklı) | Öğrenen ajan: Double Q (parmaklı) |
+|---|---|
+| ![Sezgisel, şekilsiz parçalar](docs/img/irregular/heuristic_parallel_jaw.gif) | ![Double Q, şekilsiz parçalar](docs/img/irregular/double_q_parallel_jaw.gif) |
+
+**Şekilsiz parçalarda ne gördük?**
+- **Öğrenen tüm ajanlar kâhine yaklaştı, çarpışma hiç yok.** Parmaklıda tablo yöntemleri %91–93, DQN %89.7; vakumda Q-learning, SARSA ve DQN %94.1 (kâhin %96–97). Sezgisel kural parmaklıda %67'ye düştü: "en yüksek noktayı al" girintili parçalarda sık sık parmak sığmayan yere denk geliyor.
+- **DQN, hiçbir şekil bilgisi verilmeden** (yalnızca ham yükseklik haritası), eğitimde hiç görmediği şekilleri tablo ajanlarıyla aynı düzeyde alıyor. Vakumda tablo yöntemleriyle birebir aynı (%94.1 ± 0.2); parmaklıda yaklaşık 3 puan geride ve tohumlar arası farkı daha büyük (± 1.5).
+- **Tablo ajanı neden çökmedi?** Özellikleri parça tipinden değil yükseklik haritasından hesaplanıyor (parmak bölgesinin boşluğu, kapanma doğrultusundaki genişlik, yüzey düzlüğü…). Bu ölçümler şekilsiz parçada da anlamlı kaldı; yani elle tasarlanan özellikler iyi seçilmişti. Bedeli: bu özellikleri bir mühendisin tasarlaması gerekti, DQN ise aynı bilgiyi kendisi çıkardı.
+- **Dürüst sonuç:** bu senaryoda derin RL tablo RL'yi geçmedi, yakaladı. Asıl kazancı başka: yeni bir parça ailesine geçerken hiçbir kod/özellik değişikliği gerekmedi. DQN 3000 bölüm için GPU'da ~45 dk eğitildi, tablo ajanı ~2 dk; daha uzun eğitim ve daha büyük ağ parmaklıdaki farkı kapatabilir (denemedik).
+
 ### Yorum
 
 **Öğrenme süreci.** Parmaklı tutucuda ajan rastgele davranışla başlıyor: ilk bölümlerde başarı %5, çarpışma %31. Keşif oranı ε eğitimin ilk yarısında 1.0'dan 0.05'e indikçe başarı neredeyse doğrusal artıyor. Keşifli eğitim politikası, sezgiselin test sonucunu (%70.6) yaklaşık **1.200. bölümde** geçiyor ve ε'nun sabitlendiği 1.500. bölümden sonra %87 civarında duruyor. Çarpışma aynı dönemde %31'den %1.5'e iniyor; kalan %1.5, ε = 0.05 ile yapılan rastgele denemelerden geliyor. Keşif kapatıldığında (test) çarpışma sıfır, başarı %91.5. Üç algoritmanın ve üç tohumun eğrileri neredeyse üst üste biniyor (gölgeli bantlar ±1 std). Vakumda öğrenme daha erken başlıyor: SARSA'nın açgözlü politikası ilk değerlendirmeden itibaren sezgiselle aynı düzeyde ve 1.000. bölümde onu geçiyor. Q-learning ve Double Q ise sezgiseli 1.250. bölüm civarında geçiyor.
@@ -291,6 +399,13 @@ Yüzey bilgisinin etkisi (başarı oranı, puan): sezgiselde **+1.9**, Q-learnin
 
 **Algoritmalar ve tutucular.** Parmaklıda üç algoritma arasındaki fark küçük (Q-learning %91.5, Double Q %90.5, SARSA %90.2); farkın büyüklüğü tohumlar arası sapmayla aynı düzeyde. Vakumda SARSA belirgin biçimde önde (%85.1, Q-learning %82.0, Double Q %80.4). Bunun muhtemel sebebi şu: SARSA, keşif dahil gerçekten izlediği politikanın değerini öğrenir ve bu yüzden başarısız denemelerin süreceği durumları daha temkinli değerlendirir. Q-learning'in max hedefi ise devam etmenin değerini iyimser tahmin eder. SARSA kutu başına daha az denemeyle (10.4'e karşı 10.9) aynı oranda parça boşaltıyor (%89.0'a karşı %89.3). Vakum daha zor bir problem: kâhin bile kutunun yalnız %90.8'ini boşaltabiliyor, çünkü 1.5 cm'lik vantuz çok dar parçalara oturamıyor. Öğrenen ajan bu üst sınıra boşaltmada çok yakın (%89–90). Başarı oranında parmaklıda kâhinin %95'ine, vakumda %90'ına ulaşıyor.
 
+**Tablo mu, derin mi?** İki yaklaşım aynı ortamda, aynı ödülle, aynı ε takvimi ve aynı 200 test kutusuyla karşılaştırıldı; değişen tek şey Q fonksiyonu.
+- **Parmaklı tutucu:** DQN %89.9 ± 0.7, tablo ajanları %90.2–91.5. Fark küçük ve DQN'nin tohumlar arası sapmasının iki katı kadar; kâhinin %93'üne ulaşıyor (tablo ajanı %95). Öğrenme eğrisinde DQN ilk 1.000 bölümde birkaç puan geride (ağ, tablonun hazır aldığı "duvar", "genişlik", "hizalama" bilgisini önce görüntüden çıkarmayı öğreniyor); ε'nun sabitlendiği 1.500. bölümden sonra fark 1–2 puana iniyor. Çarpışma sıfır.
+- **Vakumlu tutucu:** DQN %81.8 ± 1.6, Q-learning %82.0 ile aynı düzeyde, SARSA (%85.1) önde. Tablo ajanına vakum için iki özel bilgi elle verilmişti: vantuzun altındaki *sızdırmazlık* ve "kaç kez üst üste başarısız oldum" (*seri başarısızlık*). DQN sızdırmazlığı görüntüden kendisi çıkarmak zorunda; seri başarısızlık sayısı girdide var, ama ne zaman duracağını tablo ajanı kadar keskin öğrenemiyor (kutu başına 11.5 deneme, SARSA'da 10.4). Buna karşılık DQN vakumda da hiç çarpışmadı ve öğrenen yöntemler arasında en yüksek boşaltma oranına ulaştı (%90.3; kâhin %90.8).
+- **Ağ ne öğrendi?** Tablo gibi okunamıyor, ama çıktısı doğrudan bir Q-haritası olduğu için görülebiliyor: ağ, üstü açık parçaların ortasını yüksek, duvar kenarlarını negatif değerle işaretliyor (arayüzde Simülasyon sayfası, DQN ajanı, Q-haritası). Tablo ajanında bu sonuca "yüzeyi kapatan parça", "eksen ortası" ve "duvar" özellikleri tasarlanarak varılmıştı (bölüm 4.1.1); DQN aynı bilgiyi kendisi buldu.
+- **Bedel:** Tablo ajanı 38.880 okunabilir hücre, DQN 187 bin parametre. Bir tablo eğitimi işlemcide yaklaşık 8 dakika, bir DQN eğitimi Apple GPU'sunda yaklaşık 42 dakika sürdü.
+- **DQN ablasyonları** (parmaklı, tohum 0; tam model %90.6): simetri ile veri artırma kapatılınca %77.3 (−13.3). Kutu ve tutucu simetrisi her deneyimi sekiz örnek gibi kullandırıyor; bu olmadan ağ aynı sürede çok daha az şey öğreniyor. Double DQN hedefi yerine klasik DQN hedefiyle %85.8 (−4.8): tablo ajanındaki γ = 0.9 bulgusuyla aynı yönde; binlerce aday eylem üzerinden alınan max'ın aşırı iyimserliği, gürültülü bir ağ tahmininde varsayılan γ = 0.5'te bile etkili görünüyor (tek tohum).
+
 **Ablasyon ne gösteriyor?** (Parmaklı satırları tek tohumla ölçüldü; farklar sapmanın birkaç katı olduğunda anlamlıdır.)
 - **Bilek açısı en kritik karar:** tek açıyla başarı %91.4'ten %66.7'ye düşüyor (−25 puan).
 - **Özellikler arasında en büyük katkı "yüzeyi kapatan parça":** parmaklıda −7.6 puan, vakumda (3 tohum) −14.8 puan. Hizalama (−1.7), hafıza (−1.2) ve ince kovalar (−0.7) daha küçük ama aynı yönde katkı yapıyor.
@@ -302,18 +417,24 @@ Yüzey bilgisinin etkisi (başarı oranı, puan): sezgiselde **+1.9**, Q-learnin
 
 ## 7. Tartışma ve Sınırlamalar
 
-- **Durum tasarımı belirleyicidir.** Tablo yöntemi, ancak seçilen özelliklerin ayırt edebildiği kadarını öğrenebilir. Aynı yükseklikte yan yana duran iki parça yükseklik haritasında tek bir yüzey gibi görünür; bu belirsizlik bilinçli olarak bırakıldı.
+- **Durum tasarımı belirleyicidir.** Tablo yöntemi, ancak seçilen özelliklerin ayırt edebildiği kadarını öğrenebilir. Aynı yükseklikte yan yana duran iki parça yükseklik haritasında tek bir yüzey gibi görünür; bu belirsizlik bilinçli olarak bırakıldı. Derin ajan özellik tasarımı adımını atlıyor, ama aynı gözlemi gördüğü için bu belirsizlik onun için de geçerli.
 - **Kümeleme bir yaklaşıklıktır.** Farklı gerçek durumlar aynı tablo hücresine düşer, bu yüzden Q değerleri bu durumların ortalama başarımını temsil eder.
 - **Simülasyon basitleştirilmiştir.** Fizik motoru yoktur; parçalar düz ve rijittir, kayma olasılığı analitik bir modelle verilir. Gerçek bir robota aktarım (sim-to-real) bu çalışmanın kapsamı dışındadır.
 - **Ardışık kararların etkisi zayıf.** γ = 0 ile γ = 0.5 aynı sonucu veriyor; ajanın başarısının çoğu, her adımda iyi bir tek kavrama seçmekten geliyor. Kararların gerçekten birbirine bağlı olduğu senaryolar (ör. parçaları itip dağıtmak) bu çalışmanın kapsamı dışında.
 - **Kâhine kalan pay:** parmaklıda 5, vakumda 9 puan. Kalan hatalar çoğunlukla kayma; daha ince yönelim ve konum bilgisi tabloyu hızla büyüttüğü için tablo yönteminin pratik sınırına yaklaşılıyor.
 - **Dur eyleminin bedeli:** vakumda ajan nadiren, alınabilir bir parça kalmışken durabiliyor. Bu yüzden boşaltma oranı dur eylemi olmayan sürüme göre biraz düşük (%89–90'a karşı %90.5).
 - **Ablasyonların çoğu tek tohumla** ölçüldü; 1–2 puanlık farklar tohum değişkenliği içinde kalabilir. Ana sonuçlar ve vakum ablasyonları 3 tohumla raporlandı.
-- **Derin RL ile karşılaştırma** yapılmadı; çalışma dersin kapsamına uygun olarak klasik RL ile sınırlı tutuldu.
+- **Derin ajan tek bir mimari ve tek bir ayarla denendi.** Ağ genişliği, öğrenme hızı, tampon boyutu ve güncelleme sıklığı ayarlanmadı (her iki adımda bir gradyan adımı, süreyi yarıya indirmek için seçildi); DQN ablasyonları tek tohumla ölçüldü. Öncelikli deneyim tekrarı, daha uzun eğitim ya da sızdırmazlık gibi geometrik bilgiyi ağa ek kanal olarak vermek vakumdaki farkı kapatabilir; denenmedi.
+- **Şekilsiz parçalar hâlâ rijit ve tek parça.** Kenar ve yüzey rastgele, ama parçalar bükülmüyor, birbirine dolanmıyor ve yükseklik haritasında yalnızca üst yüzey görünüyor. Kayma modeli de maskeden hesaplanan ağırlık merkezine dayanan analitik bir yaklaşım.
+- **Derin ajan okunabilir değil.** Tablo ajanının "ajan ne öğrendi?" analizi derin ajan için yapılamıyor; yalnızca Q-haritası görülebiliyor.
 
 ## 8. Sonuç
 
 Bu çalışmada düzensiz kutudan parça alma problemi bir MDP olarak modellendi ve derin öğrenme kullanmadan, yükseklik haritasından çıkarılan ayrık özellikler üzerinde **tablo tabanlı Q-learning, SARSA ve Double Q-learning** ile çözüldü. Eğitimde görülmemiş 200 test kutusunda öğrenen ajan, parmaklı tutucuda **%91.5** başarı oranına ulaştı (elle yazılmış sezgisel kural %70.6, gizli bilgiyi bilen kâhin üst sınırı %96.6) ve hiç çarpışmadı. Vakumlu tutucuda **%85.1** başarı oranına ulaştı (sezgisel %70.2, kâhin %94.4). En önemli ders, tablo yöntemlerinde başarımın büyük ölçüde **durum tasarımına** bağlı olduğu oldu: kalan hataları teşhis edip kâhinle karşılaştırarak eklenen her özellik (yüzeyi kapatan parça, hizalama, robotun kendi hafızası) belirli bir hata türünü kapattı. Ablasyonlar da bu problemde ardışık kararların etkisinin zayıf olduğunu ve yüksek γ'da Double Q-learning'in aşırı iyimser tahmini düzelttiğini gösterdi.
+
+İkinci aşamada aynı problem, elle tasarlanmış özellik kullanmadan yükseklik haritasını doğrudan alan **piksel bazlı bir DQN** ile çözüldü: parmaklı tutucuda **%89.9**, vakumda **%81.8** başarı ve iki tutucuda da sıfır çarpışma. Derin ajan, tablo ajanının ancak birkaç tur özellik mühendisliğiyle ulaştığı başarımın çok yakınına ham görüntüden ulaştı; tablo yöntemi ise bu problemde hâlâ biraz daha başarılı, okunabilir ve yaklaşık beş kat hızlı eğitiliyor. Rastgele şekilsiz parçalarda da DQN, hiçbir kod ya da özellik değişikliği olmadan ve eğitimde hiç görmediği şekillerde, vakumda **%94.1** (tablo ajanlarıyla aynı), parmaklıda **%89.7** başarıya ulaştı; çarpışma yine sıfır. Derin ajan için de en önemli iki tasarım kararı, problemin yapısından gelen bilgiler oldu: kutu simetrisiyle veri artırma ve aşırı iyimserliği düzelten Double DQN hedefi.
+
+Son olarak parçalar her bölümde yeniden üretilen **rastgele şekilsiz** parçalarla değiştirildi. DQN hiçbir kod ya da özellik değişikliği olmadan, eğitimde görmediği şekillerde parmaklıda **%89.7**, vakumda **%94.1** başarıya ulaştı (en iyi tablo ajanı %92.7 / %94.1, kâhin %96.4 / %96.8); derin ajan tabloya yetişti ama geçmedi.
 
 ---
 
@@ -328,17 +449,19 @@ döndürür, iner, kavrar ve kaldırır. Sonuca göre parça tepsiye taşınır,
 |---|---|
 | 1 · Problem | Endüstriyel problem; dört örnek senaryo 3D olarak oynatılır (başarı, duvar çarpışması, yanlış açı, üstü kapalı parça) |
 | 2 · MDP tasarımı | Gerçek sahne ve kameranın gördüğü yükseklik haritası yan yana; dört bilek açısı; ödül ve getiri |
-| 3 · Yöntem | Özellik tablosu, her özelliğin tüm piksellerdeki haritası, seçilen eylemin tablo indeksi φ(s,a), öğrenme kuralları, Q-haritası |
-| 4 · Simülasyon | Ajanı adım adım ya da otomatik izleme; **manuel mod** (kavrama noktasını kullanıcı seçer); Q-haritasını 3D sahneye yansıtma; ajanın gözünden özellikler |
+| 3 · Yöntem | Özellik tablosu, her özelliğin tüm piksellerdeki haritası, seçilen eylemin tablo indeksi φ(s,a), öğrenme kuralları, Q-haritası; derin ajan (piksel DQN) |
+| 4 · Simülasyon | Ajanı (tablo ya da DQN) adım adım ya da otomatik izleme; **manuel mod** (kavrama noktasını kullanıcı seçer); Q-haritasını 3D sahneye yansıtma; ajanın gözünden özellikler |
 | 5 · Karşılaştırma | Seçilen yöntemleri aynı test kutularında çalıştırıp grafik ve tablo üretir |
-| 6 · Eğitim ve sonuçlar | Tarayıcıdan eğitim başlatma ve canlı öğrenme eğrisi; kayıtlı eğitimlerin eğrileri; "ajan ne öğrendi?" grafikleri |
+| 6 · Eğitim ve sonuçlar | Tarayıcıdan eğitim başlatma (DQN dahil) ve canlı öğrenme eğrisi; kayıtlı eğitimlerin eğrileri; "ajan ne öğrendi?" grafikleri |
+
+Simülasyon, Karşılaştırma ve Eğitim sayfalarında **Parçalar: Kutu / disk – Rastgele şekilsiz** seçimi var; şekilsiz parçalar kenar çizgisinden 3D olarak çizilir ve bu parçalarla eğitilen ajanlar listede "· şekilsiz" ekiyle görünür.
 
 ## Kurulum ve Çalıştırma
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt       # PyTorch yalnızca derin ajan için; Apple GPU (MPS) ya da CUDA varsa kendiliğinden kullanılır
 
 # arayüzü bir kez derle (Node.js 18+ gerekir)
 cd web && npm install && npm run build && cd ..
@@ -351,12 +474,16 @@ pytest -q                 # simülasyon, ajanlar, API
 
 # TÜM DENEY tek komutla: eğitim → değerlendirme → grafikler → GIF'ler → README (bölüm 6 ve özet)
 python run_experiments.py --quick        # önce hızlı deneme (~1-2 dk, results/quick/, README'ye dokunmaz)
-python run_experiments.py --ablation     # tam deney (12 eğitim + 8 ablasyon, 10 çekirdekte ~15-30 dk)
+python run_experiments.py --ablation     # tam deney: tablo ajanları (~15-30 dk) + DQN (8 eğitim, GPU'da sırayla ~5.5 saat)
+python run_experiments.py --algos q_learning sarsa double_q --ablation   # yalnız tablo ajanları
+python run_experiments.py --algos dqn --deep-workers 1                    # yalnız derin ajan
 python run_experiments.py --skip-train   # eğitim yapmadan raporu yeniden üret
+python run_experiments.py --shapes irregular --deep-workers 1   # rastgele şekilsiz parçalar (results/irregular/, README bölüm 6.5; ~4.5 saat)
 # yarıda kesilirse aynı komut kaldığı yerden devam eder; baştan eğitmek için --force
 
 # tek tek adımlar (isteğe bağlı)
 python train.py --algo q_learning --gripper parallel_jaw --episodes 3000
+python train.py --algo dqn --gripper parallel_jaw --episodes 3000          # derin ajan
 python evaluate.py --runs results/q_learning_parallel_jaw_s0 results/sarsa_parallel_jaw_s0
 python plots.py results/q_learning_parallel_jaw_s0 results/sarsa_parallel_jaw_s0
 python make_gif.py --run results/q_learning_parallel_jaw_s0 --seed 7 --out results/gifs/qlearning.gif
@@ -375,10 +502,11 @@ Tek tek komutlarda vakumlu tutucu için `--gripper vacuum` kullanılır; `run_ex
 ```
 binpick/
   config.py      tüm parametreler (ortam, tutucu, özellikler, ajan)
-  geometry.py    döndürülmüş şekil maskeleri, tutucu ayak izleri
-  env.py         kutu simülasyonu ve ödül kuralları
+  geometry.py    döndürülmüş şekil ve çokgen maskeleri, tutucu ayak izleri
+  env.py         kutu simülasyonu (kutu/disk ya da rastgele şekilsiz parçalar) ve ödül kuralları
   features.py    yükseklik haritası → ayrık durum-eylem indeksi
-  agents.py      Q-learning, SARSA, rastgele, sezgisel
+  agents.py      Q-learning, SARSA, Double Q, rastgele, sezgisel
+  deep.py        derin ajan: piksel bazlı DQN (tam evrişimli Q-ağı, PyTorch)
   runner.py      bölüm döngüsü
   training.py    eğitim döngüsü (komut satırı ve arayüz ortak kullanır)
   analysis.py    öğrenilen Q tablosunun yorumu (özellik başına ortalama Q)
@@ -394,7 +522,7 @@ train.py         tek eğitim
 evaluate.py      test kutularında karşılaştırma
 plots.py         öğrenme eğrileri
 make_gif.py      bölüm animasyonu
-tests/           birim testleri
+tests/           birim testleri (derin ajan: tests/test_deep.py, şekilsiz parçalar: tests/test_irregular.py)
 docs/            video senaryosu, sunum planı, README görselleri
 ```
 
@@ -405,3 +533,7 @@ docs/            video senaryosu, sunum planı, README görselleri
 3. Rummery, G. A., & Niranjan, M. (1994). *On-line Q-learning using connectionist systems*. Cambridge University, Tech. Rep. CUED/F-INFENG/TR 166. (SARSA)
 4. Zeng, A., Song, S., Welker, S., Lee, J., Rodriguez, A., & Funkhouser, T. (2018). Learning synergies between pushing and grasping with self-supervised deep reinforcement learning. *IROS*. (Piksel bazlı Q-haritası yaklaşımı)
 5. Mahler, J., vd. (2017). Dex-Net 2.0: Deep learning to plan robust grasps with synthetic point clouds and analytic grasp metrics. *RSS*.
+6. Mnih, V., vd. (2015). Human-level control through deep reinforcement learning. *Nature*, 518, 529–533. (DQN: deneyim tekrarı, hedef ağ)
+7. van Hasselt, H., Guez, A., & Silver, D. (2016). Deep reinforcement learning with double Q-learning. *AAAI*. (Double DQN)
+8. van Hasselt, H. (2010). Double Q-learning. *NeurIPS*.
+9. Yu, F., & Koltun, V. (2016). Multi-scale context aggregation by dilated convolutions. *ICLR*. (Genişleyen evrişimler)

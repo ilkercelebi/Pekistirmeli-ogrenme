@@ -7,6 +7,7 @@ ortamın bildiği gerçek parça bilgisiyle, aşağıdaki kurallarla belirlenir:
 
   1. Tutucu ayak izi kutu duvarına değiyorsa         -> ÇARPIŞMA  (-1)
   2. Kavrama noktasında parça yoksa                  -> BAŞARISIZ (-0.2)
+     (Şekilsiz parçalarda tüm kontroller parçanın piksel maskesi ve yüzeyiyle yapılır.)
   3. Parmaklı: parmaklar inemiyorsa (parça çok geniş
      ya da komşu parça engel)                         -> BAŞARISIZ
      Vakumlu: yüzey sızdırmazlığı yetersizse          -> BAŞARISIZ
@@ -68,9 +69,15 @@ class Part:
     base: float = 0.0
     mask: np.ndarray | None = None
     alive: bool = True
+    # Şekilsiz parça: kenar çokgeni (merkeze göre (dy, dx) noktaları) ve üst yüzey biçimi
+    outline: np.ndarray | None = None
+    relief: tuple | None = None          # (eğim_y, eğim_x, tümsek genliği, tümsek_dy, tümsek_dx, tümsek yarıçapı)
+    surface: np.ndarray | None = None    # maskedeki piksellerin üst yüzey yüksekliği (bırakıldıktan sonra)
 
     @property
     def top(self) -> float:
+        if self.surface is not None and self.surface.size:
+            return float(self.surface.max())
         return self.base + self.thickness
 
 
@@ -125,6 +132,8 @@ class BinPickingEnv:
         return self.observe()
 
     def _part_mask(self, p: Part) -> np.ndarray:
+        if p.kind == "blob":
+            return geometry.polygon_mask(self.shape, (p.cy, p.cx), p.outline)
         if p.kind == "disc":
             return geometry.disk_mask(self.shape, (p.cy, p.cx), p.length / 2)
         return geometry.rect_mask(self.shape, (p.cy, p.cx), p.length, p.width, p.angle)
@@ -133,11 +142,74 @@ class BinPickingEnv:
         """Parçayı altındaki en yüksek noktanın üzerine oturtur."""
         p.mask = self._part_mask(p)
         p.base = float(self.heightmap[p.mask].max()) if p.mask.any() else 0.0
+        p.surface = None
+        if p.kind == "blob" and p.mask.any():
+            rr, cc = np.nonzero(p.mask)
+            sy, sx, amp, by, bx, br = p.relief
+            dy, dx = rr - p.cy, cc - p.cx
+            tilt = sy * dy + sx * dx
+            bump = amp * np.exp(-((dy - by) ** 2 + (dx - bx) ** 2) / (2 * br**2))
+            p.surface = p.base + p.thickness + (tilt - tilt.min()) + bump
+
+    def _random_blob(self, cy: float, cx: float) -> Part:
+        """Rastgele şekilsiz parça: yarıçapı açıyla düzensiz değişen (2-5. harmonikler) bir çokgen,
+        bir eksende uzatılmış ve döndürülmüş. Şekil eksenleri ve ölçüleri maskeden (PCA) hesaplanır."""
+        c, rng = self.cfg, self.rng
+        n = 48
+        phi = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        r = np.ones(n)
+        amps = rng.dirichlet(np.ones(4)) * c.blob_wobble * rng.uniform(0.3, 1.0)
+        for k, a in zip(range(2, 6), amps):
+            r += a * np.cos(k * phi + rng.uniform(0, 2 * np.pi))
+        r = np.clip(r, 0.35, None) * rng.uniform(*c.blob_radius)
+        u, v = r * np.cos(phi) * rng.uniform(*c.blob_stretch), r * np.sin(phi)
+        rot = rng.uniform(0, np.pi)
+        cs, sn = math.cos(rot), math.sin(rot)
+        outline = np.stack([u * sn + v * cs, u * cs - v * sn], axis=1)    # (dy, dx)
+        slope = rng.uniform(0, c.blob_slope)
+        sdir = rng.uniform(0, 2 * np.pi)
+        span = float(np.abs(outline).max())
+        relief = (slope * math.sin(sdir), slope * math.cos(sdir), rng.uniform(0, c.blob_bump),
+                  *rng.uniform(-0.5, 0.5, size=2) * span, max(1.0, 0.4 * span))
+        p = Part("blob", float(cy), float(cx), 0.0, 0.0, 0.0, float(rng.uniform(*c.thickness)),
+                 outline=outline, relief=relief)
+        self._fit_axes(p)
+        return p
+
+    def _fit_axes(self, p: Part) -> None:
+        """Şekilsiz parçanın ağırlık merkezi, uzun ekseni ve iki eksendeki boyu (piksel maskesinden)."""
+        mask = self._part_mask(p)
+        if mask.sum() < 3:
+            return
+        rr, cc = np.nonzero(mask)
+        my, mx = rr.mean(), cc.mean()
+        cov = np.cov(np.stack([cc - mx, rr - my]))
+        w, vec = np.linalg.eigh(cov)
+        ax = vec[:, 1]                                    # (x, y) en büyük varyans
+        ang = math.atan2(ax[1], ax[0]) % np.pi
+        u = (cc - mx) * math.cos(ang) + (rr - my) * math.sin(ang)
+        v = -(cc - mx) * math.sin(ang) + (rr - my) * math.cos(ang)
+        # (cy, cx) ağırlık merkezi olsun: kayma modeli "merkezden uzak tutma"yı buna göre ölçer
+        p.outline = p.outline - np.array([my - p.cy, mx - p.cx])
+        p.cy, p.cx = float(my), float(mx)
+        p.angle = float(ang)
+        p.length = float(u.max() - u.min() + 1)
+        p.width = float(min(v.max() - v.min() + 1, p.length))
 
     def _spawn_part(self, tries: int = 50) -> Part | None:
         c = self.cfg
         mid = (c.size - 1) / 2
         for _ in range(tries):
+            if c.shapes == "irregular":
+                cy, cx = self.rng.normal(mid, c.pile_sigma, size=2)
+                p = self._random_blob(cy, cx)
+                mask = self._part_mask(p)
+                if mask.sum() < 6 or (mask & self.wall_mask).any():
+                    continue
+                self._drop(p)
+                if p.top > c.max_stack_height:
+                    continue
+                return p
             if self.rng.random() < c.box_prob:
                 length = self.rng.uniform(*c.box_length)
                 width = min(self.rng.uniform(*c.box_width), length)
@@ -170,7 +242,7 @@ class BinPickingEnv:
         # Sonra bırakılan parça, çakıştığı yerde öncekilerin üstündedir.
         for i, p in enumerate(self.parts):
             if p.alive:
-                self.heightmap[p.mask] = p.top
+                self.heightmap[p.mask] = p.surface if p.surface is not None else p.top
                 self.id_map[p.mask] = i
 
     # ------------------------------------------------------------ gözlem

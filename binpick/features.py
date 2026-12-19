@@ -202,7 +202,9 @@ class FeatureExtractor:
         shape = (A,) + h.shape
         ids = np.zeros(shape, dtype=np.int64)
         raw = {"height": h, "level": level, "std": std, "higher": higher, "wall": [], "extent": [], "clear": [], "seal": None,
-               "face_higher": None}
+               "face_higher": None,
+               # derin ajan (binpick/deep.py) özellik kullanmaz; ham gözlemi buradan okur
+               "wall_mask": self.wall, "memory": memory, "streak": streak}
         h_obs = np.where(self.wall, self.ecfg.wall_height, h)
 
         seal_bin = None

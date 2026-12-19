@@ -286,7 +286,8 @@ class DoubleQAgent(TabularAgent):
         self.QB = data["QB"] if "QB" in data else self.Q.copy()
 
 
-def make_agent(name: str, n_states: int, cfg: AgentConfig | None = None, seed=None) -> BaseAgent:
+def make_agent(name: str, n_states: int, cfg: AgentConfig | None = None, seed=None, fe=None) -> BaseAgent:
+    """`fe` (FeatureExtractor) yalnızca derin ajan için gerekir: açı sayısı ve ızgara boyutu ondan okunur."""
     if name == "random":
         return RandomAgent(seed)
     if name == "heuristic":
@@ -301,11 +302,18 @@ def make_agent(name: str, n_states: int, cfg: AgentConfig | None = None, seed=No
         return SarsaAgent(n_states, cfg, seed)
     if name == "double_q":
         return DoubleQAgent(n_states, cfg, seed)
+    if name == "dqn":
+        from .deep import DQNAgent
+
+        if fe is None:
+            raise ValueError("Derin ajan için özellik çıkarıcı (fe) gerekir.")
+        return DQNAgent(n_states, cfg, seed, n_angles=len(fe.angles), grid=fe.wall.shape[0],
+                        wall_height=fe.ecfg.wall_height)
     raise ValueError(f"Bilinmeyen ajan: {name}")
 
 
 def load_run(run_dir: str | Path, seed=None):
-    """Bir eğitim klasöründen (config.json + agent.npz) konfigürasyon ve ajanı yükler."""
+    """Bir eğitim klasöründen (config.json + agent.npz) konfigürasyon ve ajanı yükler (tablo ya da derin ajan)."""
     run_dir = Path(run_dir)
     cfg = ExperimentConfig.from_dict(json.loads((run_dir / "config.json").read_text()))
     from .features import FeatureExtractor
@@ -313,6 +321,6 @@ def load_run(run_dir: str | Path, seed=None):
 
     env = BinPickingEnv(cfg.env, cfg.gripper)
     fe = FeatureExtractor(cfg.env, cfg.gripper, cfg.features, env.wall_mask)
-    agent = make_agent(cfg.agent.algo, fe.n_states, cfg.agent, seed)
+    agent = make_agent(cfg.agent.algo, fe.n_states, cfg.agent, seed, fe=fe)
     agent.load_arrays(run_dir / "agent.npz")
     return cfg, agent

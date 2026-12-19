@@ -87,13 +87,14 @@ export default function Intro() {
         <h2 className="hero-q">Robot parçayı nereden ve hangi açıyla tutmalı?</h2>
         <p className="lead">
           Robot, kutuya rastgele yığılmış parçaları tek tek almak zorunda. Yanlış seçilen bir nokta tutucuyu kutu duvarına
-          çarptırır ya da parçayı düşürür. Bu uygulama, doğru kararı <b style={{ color: C.text }}>deneme-yanılma ile öğrenen</b>,
-          sinir ağı kullanmayan, tablo tabanlı bir pekiştirmeli öğrenme ajanını adım adım anlatıyor.
+          çarptırır ya da parçayı düşürür. Bu uygulama, doğru kararı <b style={{ color: C.text }}>deneme-yanılma ile öğrenen</b>
+          ajanları adım adım anlatıyor: önce sinir ağı kullanmayan, okunabilir bir tabloyla öğrenen klasik yöntemler, sonra
+          aynı problemi yükseklik haritasından doğrudan öğrenen <b style={{ color: C.text }}>derin pekiştirmeli öğrenme</b> (piksel bazlı DQN).
         </p>
         <div className="row" style={{ marginTop: 20 }}>
-          <Chip color={C.accent}>Q-learning · SARSA · Double Q</Chip>
+          <Chip color={C.accent}>Tablo: Q-learning · SARSA · Double Q</Chip>
           <Chip color={C.info}>Derinlik kamerası → yükseklik haritası</Chip>
-          <Chip color={C.success}>Derin öğrenme yok</Chip>
+          <Chip color={C.success}>Derin: piksel bazlı DQN</Chip>
         </div>
       </section>
 
@@ -101,7 +102,7 @@ export default function Intro() {
         <Stat label="Kutudaki parça" value="6–14" sub="rastgele yığın" />
         <Stat label="Aday eylem / adım" value="6.400" sub="40 × 40 nokta × 4 açı" />
         <Stat label="Q tablosu" value="38.880" sub="hücre (parmaklı tutucu)" color={C.accent} />
-        <Stat label="Sinir ağı" value="0" sub="parametre öğrenilmiyor" color={C.success} />
+        <Stat label="DQN sinir ağı" value="187 bin" sub="parametre · elle özellik yok" color={C.success} />
       </div>
 
       <Section num="1" title="Bir kavrama nasıl sonuçlanır?">

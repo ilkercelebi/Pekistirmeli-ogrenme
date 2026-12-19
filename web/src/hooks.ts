@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type GraspAction, type GraspEvent, type GripperKind, type Meta, type MethodInfo, type Part, type SessionState } from "./api";
+import { api, type GraspAction, type GraspEvent, type GripperKind, type Meta, type MethodInfo, type Part, type SessionState, type Shapes } from "./api";
 
 const metaCache = new Map<GripperKind, Promise<Meta>>();
 
@@ -29,7 +29,7 @@ export function useMethods(gripper: GripperKind, refresh = 0) {
  * Adım isteği gelince yeni durum hemen gösterilmez: önce robot animasyonu eski parçalar
  * üzerinde oynar, animasyon bitince (onEventDone) yeni durum uygulanır.
  */
-export function useSimulation(gripper: GripperKind, method: string, seed: number, animate = true) {
+export function useSimulation(gripper: GripperKind, method: string, seed: number, animate = true, shapes: Shapes = "classic") {
   const [session, setSession] = useState<SessionState | null>(null);
   const [parts, setParts] = useState<Part[]>([]);
   const [event, setEvent] = useState<GraspEvent | null>(null);
@@ -48,7 +48,7 @@ export function useSimulation(gripper: GripperKind, method: string, seed: number
   useEffect(() => {
     let live = true;
     setError(null);
-    api.createSession(gripper, method, seed)
+    api.createSession(gripper, method, seed, shapes)
       .then((s) => {
         if (!live) return;
         setSession(s);
@@ -63,7 +63,7 @@ export function useSimulation(gripper: GripperKind, method: string, seed: number
     };
     // seed değişimi reset ile ele alınır; oturum yalnızca tutucu/yöntem değişince yeniden kurulur
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gripper, method]);
+  }, [gripper, method, shapes]);
 
   const reset = useCallback(async (newSeed?: number) => {
     if (!session) return;
